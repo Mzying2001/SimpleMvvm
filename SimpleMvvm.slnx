@@ -1,3 +1,4 @@
 <Solution>
+  <Project Path="SimpleMvvm.Tests/SimpleMvvm.Tests.csproj" />
   <Project Path="SimpleMvvm/SimpleMvvm.csproj" />
 </Solution>
