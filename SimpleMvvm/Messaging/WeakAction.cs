@@ -103,8 +103,8 @@ namespace SimpleMvvm.Messaging
                 }
                 else
                 {
-                    object target = action.Target;
-                    return Target.IsAlive && target == action.Target && Method == action.Method;
+                    object target = Target.Target;
+                    return target != null && ReferenceEquals(target, action.Target) && Method == action.Method;
                 }
             }
             return false;
