@@ -1,0 +1,91 @@
+name: Publish Release
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  publish_nuget:
+    name: Test and publish NuGet
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: windows-2025
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build
+        run: dotnet build SimpleMvvm.slnx --configuration Release -p:GeneratePackageOnBuild=false
+
+      - name: Run unit tests
+        run: dotnet test SimpleMvvm.slnx --configuration Release --no-build
+
+      - name: Check release version
+        id: version
+        run: |
+          $version = dotnet msbuild SimpleMvvm/SimpleMvvm.csproj -nologo -p:Configuration=Release -getProperty:PackageVersion
+          if ($LASTEXITCODE -ne 0 -or -not $version) { throw 'Could not read the package version.' }
+          $version = $version.Trim()
+
+          git check-ref-format "refs/tags/$version"
+          if ($LASTEXITCODE -ne 0) { throw "Version '$version' cannot be used as a Git tag." }
+
+          $existingTag = git ls-remote --refs origin "refs/tags/$version"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check for the release tag.' }
+          if ($existingTag) { throw "Tag '$version' already exists." }
+
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Pack NuGet package
+        run: dotnet pack SimpleMvvm/SimpleMvvm.csproj --configuration Release --no-build -p:GeneratePackageOnBuild=false --output "$env:RUNNER_TEMP/nuget"
+
+      - name: Sign in to NuGet.org
+        id: nuget_login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Publish NuGet package
+        env:
+          NUGET_API_KEY: ${{ steps.nuget_login.outputs.NUGET_API_KEY }}
+        run: |
+          $packages = @(Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/nuget" -Filter '*.nupkg' -File)
+          if ($packages.Count -ne 1) { throw "Expected one NuGet package, found $($packages.Count)." }
+          dotnet nuget push $packages[0].FullName --source https://api.nuget.org/v3/index.json --api-key "$env:NUGET_API_KEY"
+
+  publish_release:
+    name: Publish GitHub Release
+    needs: publish_nuget
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Create tag and GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.publish_nuget.outputs.version }}
+        run: |
+          git push origin "${GITHUB_SHA}:refs/tags/${VERSION}"
+          gh release create "$VERSION" --verify-tag --title "$VERSION" --generate-notes
