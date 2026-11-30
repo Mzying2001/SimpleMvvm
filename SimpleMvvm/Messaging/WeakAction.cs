@@ -20,9 +20,9 @@ namespace SimpleMvvm.Messaging
         public WeakReference Target { get; }
 
         /// <summary>
-        /// True if the target object is still alive; otherwise, false.
+        /// True if the method is static or the target object is still alive.
         /// </summary>
-        public bool IsAlive => Target.IsAlive;
+        public bool IsAlive => Method.IsStatic || Target.IsAlive;
 
         /// <summary>
         /// Set strong reference to keep the target object alive if needed.
