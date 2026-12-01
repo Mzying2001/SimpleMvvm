@@ -47,6 +47,25 @@ namespace SimpleMvvm.Tests
         }
 
         [TestMethod]
+        public void UiInvocationExplainsHowToSetMissingContext()
+        {
+            var previous = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null);
+            try
+            {
+                var model = new TestViewModel();
+                var send = Assert.ThrowsException<InvalidOperationException>(() => model.Invoke(() => { }));
+                var post = Assert.ThrowsException<InvalidOperationException>(() => model.Post(() => { }));
+                StringAssert.Contains(send.Message, "SetUIThreadContext");
+                Assert.AreEqual(send.Message, post.Message);
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+        }
+
+        [TestMethod]
         public void SetContextRejectsNullAndKeepsTheCurrentContext()
         {
             var model = new TestViewModel();

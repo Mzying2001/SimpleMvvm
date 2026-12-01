@@ -39,17 +39,25 @@ namespace Mzying2001.SimpleMvvm
         /// <summary>
         /// Invoke an action on the UI thread.
         /// </summary>
+        /// <exception cref="InvalidOperationException">No UI synchronization context has been captured or set.</exception>
         protected void InvokeOnUIThread(Action action)
         {
-            _syncContext.Send(_ => action(), null);
+            GetRequiredUIThreadContext().Send(_ => action(), null);
         }
 
         /// <summary>
         /// Invoke an action on the UI thread asynchronously.
         /// </summary>
+        /// <exception cref="InvalidOperationException">No UI synchronization context has been captured or set.</exception>
         protected void InvokeOnUIThreadAsync(Action action)
         {
-            _syncContext.Post(_ => action(), null);
+            GetRequiredUIThreadContext().Post(_ => action(), null);
+        }
+
+        private SynchronizationContext GetRequiredUIThreadContext()
+        {
+            return _syncContext ?? throw new InvalidOperationException(
+                "No UI synchronization context is available. Call SetUIThreadContext before invoking UI actions.");
         }
     }
 }
