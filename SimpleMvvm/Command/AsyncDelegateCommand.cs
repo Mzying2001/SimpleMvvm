@@ -128,7 +128,8 @@ namespace Mzying2001.SimpleMvvm.Command
         /// <summary>
         /// Initializes a new instance of the <see cref="AsyncDelegateCommand"/> class with the specified execute action.
         /// </summary>
-        public AsyncDelegateCommand(Func<Task> executeAction) : this(_ => executeAction())
+        /// <param name="executeAction">The action to run, or null to leave it unset.</param>
+        public AsyncDelegateCommand(Func<Task> executeAction) : this(executeAction == null ? (Func<object, Task>)null : _ => executeAction())
         {
         }
     }

@@ -61,7 +61,8 @@ namespace Mzying2001.SimpleMvvm.Command
         /// <summary>
         /// Instantiate a DelegateCommand with Execute Action.
         /// </summary>
-        public DelegateCommand(Action executeAction) : this(_ => executeAction())
+        /// <param name="executeAction">The action to run, or null to leave it unset.</param>
+        public DelegateCommand(Action executeAction) : this(executeAction == null ? (Action<object>)null : _ => executeAction())
         {
         }
 

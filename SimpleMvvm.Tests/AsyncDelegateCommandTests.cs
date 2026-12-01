@@ -44,6 +44,14 @@ namespace SimpleMvvm.Tests
         }
 
         [TestMethod]
+        public void NullParameterlessAsyncActionLeavesCommandUnconfigured()
+        {
+            var command = new AsyncDelegateCommand((Func<Task>)null);
+            Assert.IsNull(command.ExecuteAsync);
+            ((ICommand)command).Execute(null);
+        }
+
+        [TestMethod]
         [Timeout(10000)]
         public async Task GenericAsyncCommandPassesValuesAndTreatsNullAsDefault()
         {

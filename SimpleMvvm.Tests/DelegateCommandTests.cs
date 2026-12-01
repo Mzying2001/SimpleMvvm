@@ -29,6 +29,14 @@ namespace SimpleMvvm.Tests
         }
 
         [TestMethod]
+        public void NullParameterlessActionLeavesCommandUnconfigured()
+        {
+            var command = new DelegateCommand((Action)null);
+            ((ICommand)command).Execute(null);
+            Assert.IsNull(command.Execute);
+        }
+
+        [TestMethod]
         public void CanExecuteUsesItsFlagBeforeEvaluatingThePredicate()
         {
             var command = new DelegateCommand();
