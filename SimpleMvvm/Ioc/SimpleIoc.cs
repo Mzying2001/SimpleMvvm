@@ -99,14 +99,16 @@ namespace Mzying2001.SimpleMvvm.Ioc
             return new InvalidOperationException($"Circular dependency detected: {string.Join(" -> ", types)}.");
         }
 
-        private object Create(InstanceEntry entry, object[] args, Thread thread)
+        private object Create(InstanceEntry entry, object[] args, Thread thread, bool createImmediately = false)
         {
             object instance = null;
+            bool succeeded = false;
             bool invalidated = false;
             bool disposeWhenCreated = false;
             try
             {
                 instance = entry.Factory(args);
+                succeeded = true;
             }
             finally
             {
@@ -119,9 +121,17 @@ namespace Mzying2001.SimpleMvvm.Ioc
 
                     if (entry.Creator == thread)
                     {
+                        if (createImmediately && !succeeded &&
+                            _instanceRegistry.TryGetValue(entry.Type, out var registered) && ReferenceEquals(registered, entry))
+                        {
+                            _instanceRegistry.Remove(entry.Type);
+                            entry.IsRemoved = true;
+                        }
+
                         invalidated = entry.IsRemoved;
-                        disposeWhenCreated = entry.DisposeWhenCreated;
-                        if (!invalidated)
+                        bool singleton = entry.Lifetime != Lifetime.Transient;
+                        disposeWhenCreated = singleton && entry.DisposeWhenCreated;
+                        if (singleton && !invalidated)
                             entry.Instance = instance;
                         entry.Creator = null;
                         Monitor.PulseAll(_gate);
@@ -139,16 +149,26 @@ namespace Mzying2001.SimpleMvvm.Ioc
             return instance;
         }
 
-        private bool TryAdd(InstanceEntry entry)
+        private bool TryAdd(InstanceEntry entry, bool createImmediately = false)
         {
+            var thread = Thread.CurrentThread;
             lock (_gate)
             {
                 if (_instanceRegistry.ContainsKey(entry.Type))
                     return false;
 
                 _instanceRegistry.Add(entry.Type, entry);
-                return true;
+                if (createImmediately)
+                {
+                    entry.Creator = thread;
+                    BeginFactory(entry, thread);
+                }
             }
+
+            if (createImmediately)
+                Create(entry, new object[0], thread, createImmediately: true);
+
+            return true;
         }
 
         private readonly ConcurrentDictionary<Type, Type>
@@ -198,6 +218,7 @@ namespace Mzying2001.SimpleMvvm.Ioc
         /// Registers a type to the IoC container using constructor injection.
         /// </summary>
         /// <returns>True if the type was registered, false if it was already registered.</returns>
+        /// <remarks>If immediate creation fails, the registration is removed and the exception is propagated.</remarks>
         public bool Register<T>(bool createImmediately = false, Lifetime lifetime = Lifetime.Singleton)
             where T : new()
         {
@@ -217,6 +238,7 @@ namespace Mzying2001.SimpleMvvm.Ioc
         /// Registers a factory method to the IoC container.
         /// </summary>
         /// <returns>True if the type was registered, false if it was already registered.</returns>
+        /// <remarks>If immediate creation fails, the registration is removed and the exception is propagated.</remarks>
         public bool Register<T>(Func<T> factory, bool createImmediately = false, Lifetime lifetime = Lifetime.Singleton)
         {
             Type type = typeof(T);
@@ -225,13 +247,7 @@ namespace Mzying2001.SimpleMvvm.Ioc
             var entry = new InstanceEntry
             { Type = type, Lifetime = lifetime, Factory = _ => factory() };
 
-            if (!TryAdd(entry))
-                return false;
-
-            if (createImmediately)
-                Resolve(entry);
-
-            return true;
+            return TryAdd(entry, createImmediately);
         }
 
         /// <summary>

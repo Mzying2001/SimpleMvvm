@@ -102,6 +102,55 @@ namespace SimpleMvvm.Tests
             }
         }
 
+        [DataTestMethod]
+        [DataRow(Lifetime.Singleton)]
+        [DataRow(Lifetime.Transient)]
+        public void EagerFactoryFailureRollsBackRegistration(Lifetime lifetime)
+        {
+            var container = new SimpleIoc();
+            var expected = new InvalidOperationException("eager failure");
+            var actual = Assert.ThrowsException<InvalidOperationException>(() =>
+                container.Register<Service>(() => throw expected, createImmediately: true, lifetime: lifetime));
+
+            Assert.AreSame(expected, actual);
+            Assert.IsFalse(container.IsRegistered<Service>());
+            Assert.IsTrue(container.Register<Service>());
+        }
+
+        [TestMethod]
+        [Timeout(15000)]
+        public async Task FailedEagerFactoryPreservesAReplacementRegistration()
+        {
+            var container = new SimpleIoc();
+            var replacement = new Service();
+            var expected = new InvalidOperationException("eager failure");
+            using (var entered = new ManualResetEventSlim())
+            using (var release = new ManualResetEventSlim())
+            {
+                var registration = Task.Run(() => container.Register<Service>(() =>
+                {
+                    entered.Set();
+                    Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(5)));
+                    throw expected;
+                }, createImmediately: true));
+
+                try
+                {
+                    Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(5)));
+                    Assert.IsTrue(container.Unregister<Service>());
+                    Assert.IsTrue(container.Register(replacement));
+                }
+                finally
+                {
+                    release.Set();
+                }
+
+                var actual = await Assert.ThrowsExceptionAsync<InvalidOperationException>(async () => await registration);
+                Assert.AreSame(expected, actual);
+                Assert.AreSame(replacement, container.GetInstance<Service>());
+            }
+        }
+
         [TestMethod]
         [Timeout(15000)]
         public async Task ConcurrentResolutionsShareOneSingleton()
