@@ -15,6 +15,7 @@ namespace Mzying2001.SimpleMvvm.Ioc
             public Type Type { get; set; }
             public Lifetime Lifetime { get; set; }
             public object Instance { get; set; }
+            public bool IsCreated { get; set; }
             public Func<object[], object> Factory { get; set; }
             public Thread Creator { get; set; }
             public bool IsRemoved { get; set; }
@@ -46,7 +47,7 @@ namespace Mzying2001.SimpleMvvm.Ioc
 
                 if (entry.Lifetime != Lifetime.Transient)
                 {
-                    if (entry.Instance != null)
+                    if (entry.IsCreated)
                         return entry.Instance;
 
                     entry.Creator = thread;
@@ -134,7 +135,10 @@ namespace Mzying2001.SimpleMvvm.Ioc
                         bool singleton = entry.Lifetime != Lifetime.Transient;
                         disposeWhenCreated = singleton && entry.DisposeWhenCreated;
                         if (singleton && !invalidated)
+                        {
                             entry.Instance = instance;
+                            entry.IsCreated = succeeded;
+                        }
                         entry.Creator = null;
                         Monitor.PulseAll(_gate);
                     }
@@ -203,7 +207,8 @@ namespace Mzying2001.SimpleMvvm.Ioc
             Type type = typeof(T);
             ThrowIfArgumentNull(instance, nameof(instance));
 
-            return TryAdd(new InstanceEntry { Type = type, Lifetime = Lifetime.Singleton, Instance = instance });
+            return TryAdd(new InstanceEntry
+            { Type = type, Lifetime = Lifetime.Singleton, Instance = instance, IsCreated = true });
         }
 
         /// <summary>

@@ -6,7 +6,7 @@
     public enum Lifetime
     {
         /// <summary>
-        /// The instance is created once and shared.
+        /// The first successful factory result is shared, including a null result.
         /// </summary>
         Singleton,
 

@@ -105,6 +105,24 @@ namespace SimpleMvvm.Tests
         }
 
         [DataTestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public void SingletonCachesASuccessfulNullFactoryResult(bool createImmediately)
+        {
+            var container = new SimpleIoc();
+            int calls = 0;
+            Assert.IsTrue(container.Register<Service>(() =>
+            {
+                calls++;
+                return null;
+            }, createImmediately: createImmediately));
+
+            Assert.IsNull(container.GetInstance<Service>());
+            Assert.IsNull(container.GetInstance<Service>());
+            Assert.AreEqual(1, calls);
+        }
+
+        [DataTestMethod]
         [DataRow(Lifetime.Singleton)]
         [DataRow(Lifetime.Transient)]
         public void ParameterizedFactoryReceivesArgumentsWhenCreatingAnInstance(Lifetime lifetime)
