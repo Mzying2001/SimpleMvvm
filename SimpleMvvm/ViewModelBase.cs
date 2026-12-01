@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Threading;
 
-namespace SimpleMvvm
+namespace Mzying2001.SimpleMvvm
 {
     /// <summary>
     /// Base class for ViewModels.

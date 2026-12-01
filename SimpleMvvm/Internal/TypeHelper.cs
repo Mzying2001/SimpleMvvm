@@ -1,6 +1,6 @@
 ﻿using System;
 
-namespace SimpleMvvm.Internal
+namespace Mzying2001.SimpleMvvm.Internal
 {
     /// <summary>
     /// Internal helper class for type casting operations.

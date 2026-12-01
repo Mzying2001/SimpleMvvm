@@ -2,7 +2,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace SimpleMvvm.Command
+namespace Mzying2001.SimpleMvvm.Command
 {
     /// <summary>
     /// Defines an asynchronous delegate command.

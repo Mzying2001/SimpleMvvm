@@ -3,6 +3,7 @@
   <PropertyGroup>
     <UseWPF>true</UseWPF>
     <Version>1.1.6</Version>
+    <RootNamespace>Mzying2001.SimpleMvvm</RootNamespace>
     <TargetFrameworks>netstandard2.0;net45;net6.0-windows;net8.0-windows</TargetFrameworks>
   </PropertyGroup>
 

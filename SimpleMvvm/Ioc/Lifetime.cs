@@ -1,4 +1,4 @@
-﻿namespace SimpleMvvm.Ioc
+﻿namespace Mzying2001.SimpleMvvm.Ioc
 {
     /// <summary>
     /// Lifetime of the instance.

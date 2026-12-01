@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Threading;
 
-namespace SimpleMvvm.Command
+namespace Mzying2001.SimpleMvvm.Command
 {
     /// <summary>
     /// Defines delegate command.

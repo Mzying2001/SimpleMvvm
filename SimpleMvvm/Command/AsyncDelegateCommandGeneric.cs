@@ -1,8 +1,8 @@
-﻿using SimpleMvvm.Internal;
+﻿using Mzying2001.SimpleMvvm.Internal;
 using System;
 using System.Threading.Tasks;
 
-namespace SimpleMvvm.Command
+namespace Mzying2001.SimpleMvvm.Command
 {
     /// <summary>
     /// Defines an asynchronous delegate command with a generic parameter.

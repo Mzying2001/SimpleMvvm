@@ -2,7 +2,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
-namespace SimpleMvvm.Internal
+namespace Mzying2001.SimpleMvvm.Internal
 {
     /// <summary>
     /// Holds a single-cast action with optional retention of its target.

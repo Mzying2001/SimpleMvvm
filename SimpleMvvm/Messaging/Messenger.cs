@@ -1,11 +1,11 @@
-﻿using SimpleMvvm.Internal;
+﻿using Mzying2001.SimpleMvvm.Internal;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
-namespace SimpleMvvm.Messaging
+namespace Mzying2001.SimpleMvvm.Messaging
 {
     /// <summary>
     /// The Messenger is a class allowing objects to exchange messages.

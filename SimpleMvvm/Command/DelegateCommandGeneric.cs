@@ -1,7 +1,7 @@
-﻿using SimpleMvvm.Internal;
+﻿using Mzying2001.SimpleMvvm.Internal;
 using System;
 
-namespace SimpleMvvm.Command
+namespace Mzying2001.SimpleMvvm.Command
 {
     /// <summary>
     /// Defines delegate command with generic parameter.

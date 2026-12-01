@@ -2,7 +2,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 
-namespace SimpleMvvm.Ioc
+namespace Mzying2001.SimpleMvvm.Ioc
 {
     /// <summary>
     /// A simple Inversion of Control (IoC) container.
