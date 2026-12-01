@@ -1,5 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using SimpleMvvm.Command;
+using Mzying2001.SimpleMvvm.Command;
 using System;
 using System.Collections.Generic;
 using System.Windows.Input;
