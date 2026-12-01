@@ -149,14 +149,19 @@ namespace SimpleMvvm.Tests
             var command = new AsyncDelegateCommand(() => completion.Task);
             ICommand binding = command;
             var states = new List<bool>();
+            var parameter = new object();
+            AsyncCommandExecutionFailedEventArgs failure = null;
+            command.ExecutionFailed += (sender, args) => failure = args;
             command.CanExecuteChanged += (sender, args) => states.Add(binding.CanExecute(null));
-            context.Run(() => binding.Execute(null));
+            context.Run(() => binding.Execute(parameter));
 
             completion.SetException(expected);
             context.RunUntil(() => binding.CanExecute(null));
-            var actual = Assert.ThrowsException<InvalidOperationException>(context.RunNext);
-
-            Assert.AreSame(expected, actual);
+            bool drained = false;
+            context.Post(_ => drained = true, null);
+            context.RunUntil(() => drained);
+            Assert.AreSame(expected, failure.Exception);
+            Assert.AreSame(parameter, failure.Parameter);
             var ranAgain = false;
             command.ExecuteAsync = _ =>
             {
@@ -168,6 +173,24 @@ namespace SimpleMvvm.Tests
             Assert.IsTrue(ranAgain);
             Assert.IsTrue(binding.CanExecute(null));
             CollectionAssert.AreEqual(new[] { false, true, false, true }, states);
+        }
+
+        [TestMethod]
+        public void CancellationDoesNotReportExecutionFailure()
+        {
+            var context = new QueuedSynchronizationContext();
+            var command = new AsyncDelegateCommand(() => Task.FromCanceled(new System.Threading.CancellationToken(true)));
+            bool reported = false;
+            command.ExecutionFailed += (sender, args) => reported = true;
+            ICommand binding = command;
+
+            context.Run(() => binding.Execute(null));
+            bool drained = false;
+            context.Post(_ => drained = true, null);
+            context.RunUntil(() => drained);
+
+            Assert.IsFalse(reported);
+            Assert.IsTrue(binding.CanExecute(null));
         }
     }
 }
