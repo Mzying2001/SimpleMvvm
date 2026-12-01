@@ -16,26 +16,33 @@ namespace SimpleMvvm.Messaging
             _dic = new ConcurrentDictionary<string, List<WeakAction<object>>>();
 
         /// <summary>
-        /// Register a delegate to receive the message.
+        /// Registers a single-cast delegate to receive messages for the specified token.
         /// </summary>
+        /// <param name="token">The message token.</param>
+        /// <param name="action">The delegate to invoke when a message is sent.</param>
+        /// <param name="keepAlive">
+        /// True to keep the delegate's bound target alive for the lifetime of the subscription.
+        /// False to allow the bound target to be collected.
+        /// </param>
+        /// <exception cref="ArgumentNullException"><paramref name="token"/> or <paramref name="action"/> is null.</exception>
+        /// <exception cref="ArgumentException"><paramref name="action"/> is multicast.</exception>
         public bool Register(string token, Action<object> action, bool keepAlive = false)
         {
             var list = _dic.GetOrAdd(token, _ => new List<WeakAction<object>>());
 
             lock (list)
             {
-                list.Add(new WeakAction<object>(action)
-                {
-                    KeepAliveRef = keepAlive ? action : null
-                });
+                list.Add(new WeakAction<object>(action, keepAlive));
             }
 
             return true;
         }
 
         /// <summary>
-        /// Unregister the delegate.
+        /// Removes the most recently registered subscription for the token whose delegate equals
+        /// the supplied delegate.
         /// </summary>
+        /// <returns>True if a matching subscription was removed. Otherwise, false.</returns>
         public bool Unregister(string token, Action<object> action)
         {
             bool result = false;
@@ -46,9 +53,9 @@ namespace SimpleMvvm.Messaging
                 {
                     for (int i = list.Count - 1; i >= 0; i--)
                     {
-                        if (list[i] != null && list[i].Equals(action))
+                        if (list[i].Matches(action))
                         {
-                            list[i] = null;
+                            list.RemoveAt(i);
                             result = true;
                             break;
                         }
@@ -70,15 +77,15 @@ namespace SimpleMvvm.Messaging
         }
 
         /// <summary>
-        /// Cleanup null or dead delegates for the specified list.
+        /// Removes dead subscriptions from the specified list.
         /// </summary>
         private static int Cleanup(List<WeakAction<object>> list)
         {
-            return list.RemoveAll(x => x == null || !x.IsAlive);
+            return list.RemoveAll(x => !x.IsAlive);
         }
 
         /// <summary>
-        /// Cleanup null or dead delegates for the specified token.
+        /// Removes dead subscriptions for the specified token.
         /// </summary>
         public int Cleanup(string token)
         {
@@ -94,7 +101,7 @@ namespace SimpleMvvm.Messaging
         }
 
         /// <summary>
-        /// Cleanup null or dead delegates for all tokens.
+        /// Removes dead subscriptions for all tokens.
         /// </summary>
         public int CleanupAll()
         {
@@ -127,7 +134,7 @@ namespace SimpleMvvm.Messaging
 
                 foreach (var item in actions)
                 {
-                    item?.TryInvoke(message);
+                    item.TryInvoke(message);
                 }
             }
         }
