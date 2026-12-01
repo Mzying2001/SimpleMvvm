@@ -2,6 +2,8 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Mzying2001.SimpleMvvm.Command;
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Input;
 
 namespace SimpleMvvm.Tests
@@ -74,6 +76,23 @@ namespace SimpleMvvm.Tests
             command.CanExecute = false;
 
             CollectionAssert.AreEqual(new[] { false, true, true }, states);
+        }
+
+        [TestMethod]
+        public void CanExecuteChangedUsesTheSubscriptionContextAcrossThreads()
+        {
+            var command = new DelegateCommand();
+            var context = new QueuedSynchronizationContext();
+            int owner = Thread.CurrentThread.ManagedThreadId;
+            int notifiedOn = 0;
+            context.Run(() => command.CanExecuteChanged += (sender, args) =>
+                notifiedOn = Thread.CurrentThread.ManagedThreadId);
+
+            Task.Run(() => command.CanExecute = false).GetAwaiter().GetResult();
+            Assert.AreEqual(0, notifiedOn);
+            context.RunNext();
+
+            Assert.AreEqual(owner, notifiedOn);
         }
 
         [TestMethod]
