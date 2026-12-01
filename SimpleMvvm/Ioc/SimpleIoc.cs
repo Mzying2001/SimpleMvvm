@@ -312,7 +312,7 @@ namespace Mzying2001.SimpleMvvm.Ioc
         /// Gets an instance of the specified type from the IoC container.
         /// </summary>
         /// <exception cref="KeyNotFoundException">The type has no matching registration or its registration was removed during resolution.</exception>
-        /// <exception cref="InvalidOperationException">Resolution encountered a circular dependency.</exception>
+        /// <exception cref="InvalidOperationException">Resolution encountered a circular dependency or multiple compatible registrations.</exception>
         public object GetInstance(Type type, params object[] args)
         {
             ThrowIfArgumentNull(type, nameof(type));
@@ -330,10 +330,21 @@ namespace Mzying2001.SimpleMvvm.Ioc
                 if (_instanceRegistry.TryGetValue(type, out var entry))
                     return entry;
 
+                var candidates = new List<InstanceEntry>();
                 foreach (var pair in _instanceRegistry)
                 {
                     if (type.IsAssignableFrom(pair.Key))
-                        return pair.Value;
+                        candidates.Add(pair.Value);
+                }
+
+                if (candidates.Count == 1)
+                    return candidates[0];
+                if (candidates.Count > 1)
+                {
+                    var names = candidates.ConvertAll(candidate => candidate.Type.ToString());
+                    names.Sort(StringComparer.Ordinal);
+                    throw new InvalidOperationException(
+                        $"Multiple registrations match type {type}: {string.Join(", ", names)}. Set an explicit type mapping.");
                 }
             }
 
@@ -349,7 +360,7 @@ namespace Mzying2001.SimpleMvvm.Ioc
         /// Gets an instance of the specified type from the IoC container.
         /// </summary>
         /// <exception cref="KeyNotFoundException">The type has no matching registration or its registration was removed during resolution.</exception>
-        /// <exception cref="InvalidOperationException">Resolution encountered a circular dependency.</exception>
+        /// <exception cref="InvalidOperationException">Resolution encountered a circular dependency or multiple compatible registrations.</exception>
         public T GetInstance<T>(params object[] args)
         {
             return (T)GetInstance(typeof(T), args);

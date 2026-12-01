@@ -305,6 +305,26 @@ namespace SimpleMvvm.Tests
         }
 
         [TestMethod]
+        public void ResolutionReportsAmbiguityUntilAnExplicitChoiceIsRegistered()
+        {
+            var container = new SimpleIoc();
+            var first = new Service();
+            var second = new OtherService();
+            container.Register(first);
+            container.Register(second);
+
+            var exception = Assert.ThrowsException<InvalidOperationException>(() => container.GetInstance<IService>());
+            StringAssert.Contains(exception.Message, typeof(IService).ToString());
+            StringAssert.Contains(exception.Message, typeof(Service).ToString());
+            StringAssert.Contains(exception.Message, typeof(OtherService).ToString());
+
+            container.Register<IService>(first);
+            Assert.AreSame(first, container.GetInstance<IService>());
+            container.SetTypeMapping<IService, OtherService>();
+            Assert.AreSame(second, container.GetInstance<IService>());
+        }
+
+        [TestMethod]
         public void ExplicitMappingOverridesExactRegistrationAndCanBeReplacedOrRemoved()
         {
             var container = new SimpleIoc();
