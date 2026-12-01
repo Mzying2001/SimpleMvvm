@@ -91,6 +91,28 @@ namespace SimpleMvvm.Tests
         }
 
         [TestMethod]
+        public void GenericCommandsRejectIncompatibleParametersBeforeEvaluatingPredicate()
+        {
+            var synchronous = new DelegateCommand<int>();
+            var asynchronous = new AsyncDelegateCommand<int>();
+            int evaluations = 0;
+            synchronous.CanExecuteFunc = asynchronous.CanExecuteFunc = _ =>
+            {
+                evaluations++;
+                return true;
+            };
+
+            foreach (ICommand command in new ICommand[] { synchronous, asynchronous })
+            {
+                Assert.IsFalse(command.CanExecute("7"));
+                Assert.IsTrue(command.CanExecute(7));
+                Assert.IsTrue(command.CanExecute(null));
+            }
+
+            Assert.AreEqual(4, evaluations);
+        }
+
+        [TestMethod]
         public void GenericCommandUsesAnActionAssignedAfterConstruction()
         {
             var command = new DelegateCommand<string>();

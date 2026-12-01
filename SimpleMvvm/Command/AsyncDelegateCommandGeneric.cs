@@ -31,6 +31,14 @@ namespace Mzying2001.SimpleMvvm.Command
         }
 
         /// <summary>
+        /// Checks that the parameter is null or assignable to <typeparamref name="TParam"/> before evaluating command availability.
+        /// </summary>
+        protected override bool GetCanExecute(object parameter)
+        {
+            return TypeHelper.CanCast<TParam>(parameter) && base.GetCanExecute(parameter);
+        }
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="AsyncDelegateCommand{TParam}"/> class.
         /// </summary>
         public AsyncDelegateCommand()
