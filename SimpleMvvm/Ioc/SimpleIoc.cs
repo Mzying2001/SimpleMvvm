@@ -17,6 +17,8 @@ namespace Mzying2001.SimpleMvvm.Ioc
             public object Instance { get; set; }
             public Func<object[], object> Factory { get; set; }
             public Thread Creator { get; set; }
+            public bool IsRemoved { get; set; }
+            public bool DisposeWhenCreated { get; set; }
         }
 
         private readonly object _gate = new object();
@@ -29,18 +31,21 @@ namespace Mzying2001.SimpleMvvm.Ioc
             var thread = Thread.CurrentThread;
             lock (_gate)
             {
-                if (_activeFactories.TryGetValue(thread, out var path) && path.Contains(entry))
+                if (!entry.IsRemoved && _activeFactories.TryGetValue(thread, out var path) && path.Contains(entry))
                 {
                     var types = path.ConvertAll(registration => registration.Type);
                     types.Add(entry.Type);
                     throw CircularDependency(types);
                 }
 
+                while (!entry.IsRemoved && entry.Creator != null)
+                    WaitForCreation(entry, thread);
+
+                if (entry.IsRemoved)
+                    throw UnableToResolve(entry.Type);
+
                 if (entry.Lifetime != Lifetime.Transient)
                 {
-                    while (entry.Creator != null)
-                        WaitForCreation(entry, thread);
-
                     if (entry.Instance != null)
                         return entry.Instance;
 
@@ -69,7 +74,7 @@ namespace Mzying2001.SimpleMvvm.Ioc
             // Follow only the waits managed by this container. Factories run outside the gate.
             var types = new List<Type> { entry.Type };
             var dependency = entry;
-            for (var creator = dependency.Creator; creator != null; creator = dependency.Creator)
+            while (!dependency.IsRemoved && dependency.Creator is Thread creator)
             {
                 if (creator == thread)
                     throw CircularDependency(types);
@@ -97,10 +102,11 @@ namespace Mzying2001.SimpleMvvm.Ioc
         private object Create(InstanceEntry entry, object[] args, Thread thread)
         {
             object instance = null;
+            bool invalidated = false;
+            bool disposeWhenCreated = false;
             try
             {
                 instance = entry.Factory(args);
-                return instance;
             }
             finally
             {
@@ -113,12 +119,24 @@ namespace Mzying2001.SimpleMvvm.Ioc
 
                     if (entry.Creator == thread)
                     {
-                        entry.Instance = instance;
+                        invalidated = entry.IsRemoved;
+                        disposeWhenCreated = entry.DisposeWhenCreated;
+                        if (!invalidated)
+                            entry.Instance = instance;
                         entry.Creator = null;
                         Monitor.PulseAll(_gate);
                     }
                 }
             }
+
+            if (invalidated)
+            {
+                if (disposeWhenCreated && instance is IDisposable disposable)
+                    disposable.Dispose();
+                throw UnableToResolve(entry.Type);
+            }
+
+            return instance;
         }
 
         private bool TryAdd(InstanceEntry entry)
@@ -231,6 +249,9 @@ namespace Mzying2001.SimpleMvvm.Ioc
         /// <summary>
         /// Unregisters a type from the IoC container.
         /// </summary>
+        /// <param name="type">The registered type to remove.</param>
+        /// <param name="disposeInstance">Whether to dispose the singleton. If it is still being created,
+        /// the factory's caller disposes it when creation finishes.</param>
         public bool Unregister(Type type, bool disposeInstance = true)
         {
             ThrowIfArgumentNull(type, nameof(type));
@@ -242,7 +263,10 @@ namespace Mzying2001.SimpleMvvm.Ioc
                     return false;
 
                 _instanceRegistry.Remove(type);
+                entry.IsRemoved = true;
+                entry.DisposeWhenCreated = disposeInstance;
                 instance = entry.Instance;
+                Monitor.PulseAll(_gate);
             }
 
             if (disposeInstance && instance is IDisposable disposable)
@@ -253,6 +277,7 @@ namespace Mzying2001.SimpleMvvm.Ioc
         /// <summary>
         /// Unregisters a type from the IoC container.
         /// </summary>
+        /// <param name="disposeInstance">Whether to dispose the singleton, including one whose creation is still in progress.</param>
         public bool Unregister<T>(bool disposeInstance = true)
         {
             return Unregister(typeof(T), disposeInstance);
@@ -261,7 +286,7 @@ namespace Mzying2001.SimpleMvvm.Ioc
         /// <summary>
         /// Gets an instance of the specified type from the IoC container.
         /// </summary>
-        /// <exception cref="KeyNotFoundException"></exception>
+        /// <exception cref="KeyNotFoundException">The type has no matching registration or its registration was removed during resolution.</exception>
         /// <exception cref="InvalidOperationException">Resolution encountered a circular dependency.</exception>
         public object GetInstance(Type type, params object[] args)
         {
@@ -287,13 +312,18 @@ namespace Mzying2001.SimpleMvvm.Ioc
                 }
             }
 
-            throw new KeyNotFoundException($"Unable to resolve type {type}.");
+            throw UnableToResolve(type);
+        }
+
+        private static KeyNotFoundException UnableToResolve(Type type)
+        {
+            return new KeyNotFoundException($"Unable to resolve type {type}.");
         }
 
         /// <summary>
         /// Gets an instance of the specified type from the IoC container.
         /// </summary>
-        /// <exception cref="KeyNotFoundException"></exception>
+        /// <exception cref="KeyNotFoundException">The type has no matching registration or its registration was removed during resolution.</exception>
         /// <exception cref="InvalidOperationException">Resolution encountered a circular dependency.</exception>
         public T GetInstance<T>(params object[] args)
         {

@@ -275,6 +275,44 @@ namespace SimpleMvvm.Tests
             Assert.AreEqual(0, service.DisposeCount);
         }
 
+        [DataTestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        [Timeout(15000)]
+        public async Task UnregisterInvalidatesASingletonStillBeingCreated(bool disposeInstance)
+        {
+            var container = new SimpleIoc();
+            var original = new DisposableService();
+            var replacement = new DisposableService();
+            using (var entered = new ManualResetEventSlim())
+            using (var release = new ManualResetEventSlim())
+            {
+                container.Register(() =>
+                {
+                    entered.Set();
+                    Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(5)));
+                    return original;
+                });
+
+                var resolution = Task.Run(() => container.GetInstance<DisposableService>());
+                try
+                {
+                    Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(5)));
+                    Assert.IsTrue(container.Unregister<DisposableService>(disposeInstance));
+                    Assert.IsTrue(container.Register(replacement));
+                }
+                finally
+                {
+                    release.Set();
+                }
+
+                await Assert.ThrowsExceptionAsync<KeyNotFoundException>(async () => await resolution);
+                Assert.AreEqual(disposeInstance ? 1 : 0, original.DisposeCount);
+                Assert.AreSame(replacement, container.GetInstance<DisposableService>());
+                Assert.AreEqual(0, replacement.DisposeCount);
+            }
+        }
+
         [TestMethod]
         public void UnregisterDoesNotCreateALazyInstanceOrDisposeATransientInstance()
         {
