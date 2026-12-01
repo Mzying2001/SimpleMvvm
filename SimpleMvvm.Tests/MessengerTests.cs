@@ -195,6 +195,54 @@ namespace SimpleMvvm.Tests
             Assert.AreEqual("action", multicastException.ParamName);
             messenger.Send("multicast", null);
             Assert.AreEqual(0, subscriber.Deliveries);
+            Assert.IsFalse(messenger.UnregisterAll("null"));
+            Assert.IsFalse(messenger.UnregisterAll("multicast"));
+        }
+
+        [TestMethod]
+        public void UnregisteringTheLastSubscriberRemovesTheToken()
+        {
+            var messenger = new Messenger();
+            var subscriber = new Subscriber();
+            messenger.Register("token", subscriber.Receive, keepAlive: true);
+
+            Assert.IsTrue(messenger.Unregister("token", subscriber.Receive));
+            Assert.IsFalse(messenger.UnregisterAll("token"));
+        }
+
+        [TestMethod]
+        [Timeout(15000)]
+        public async Task RemovingLastSubscribersDoesNotLoseConcurrentRegistrations()
+        {
+            var messenger = new Messenger();
+            var outgoing = new Subscriber();
+            var incoming = new Subscriber();
+            const int tokenCount = 100;
+            for (int i = 0; i < tokenCount; i++)
+                messenger.Register(i.ToString(), outgoing.Receive, keepAlive: true);
+
+            using (var start = new System.Threading.Barrier(2))
+            {
+                var remove = Task.Run(() =>
+                {
+                    Assert.IsTrue(start.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    for (int i = 0; i < tokenCount; i++)
+                        Assert.IsTrue(messenger.Unregister(i.ToString(), outgoing.Receive));
+                    messenger.CleanupAll();
+                });
+                var add = Task.Run(() =>
+                {
+                    Assert.IsTrue(start.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    for (int i = 0; i < tokenCount; i++)
+                        messenger.Register(i.ToString(), incoming.Receive, keepAlive: true);
+                });
+                await Task.WhenAll(remove, add);
+            }
+
+            for (int i = 0; i < tokenCount; i++)
+                messenger.Send(i.ToString(), null);
+            Assert.AreEqual(tokenCount, incoming.Deliveries);
+            Assert.AreEqual(0, outgoing.Deliveries);
         }
 
         [TestMethod]
@@ -218,6 +266,8 @@ namespace SimpleMvvm.Tests
             Assert.AreEqual(0, messenger.Cleanup("first"));
             Assert.AreEqual(2, messenger.CleanupAll());
             Assert.AreEqual(0, messenger.CleanupAll());
+            Assert.IsFalse(messenger.UnregisterAll("second"));
+            Assert.IsFalse(messenger.UnregisterAll("third"));
         }
 
         [TestMethod]
