@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 
-namespace SimpleMvvm.Messaging
+namespace SimpleMvvm.Internal
 {
     /// <summary>
     /// Action that does not keep a strong reference to the target object.
