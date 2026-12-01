@@ -79,6 +79,22 @@ namespace SimpleMvvm.Tests
         }
 
         [TestMethod]
+        public void ReplacingCanExecutePredicateNotifiesWhenTheDelegateChanges()
+        {
+            var command = new DelegateCommand();
+            ICommand binding = command;
+            var states = new List<bool>();
+            binding.CanExecuteChanged += (sender, args) => states.Add(binding.CanExecute(null));
+            Func<object, bool> deny = _ => false;
+
+            command.CanExecuteFunc = deny;
+            command.CanExecuteFunc = deny;
+            command.CanExecuteFunc = null;
+
+            CollectionAssert.AreEqual(new[] { false, true }, states);
+        }
+
+        [TestMethod]
         public void CanExecuteChangedUsesTheSubscriptionContextAcrossThreads()
         {
             var command = new DelegateCommand();

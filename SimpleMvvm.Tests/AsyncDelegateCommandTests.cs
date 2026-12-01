@@ -89,8 +89,8 @@ namespace SimpleMvvm.Tests
             var command = new AsyncDelegateCommand(() => completion.Task);
             ICommand binding = command;
             var states = new List<bool>();
-            command.CanExecuteChanged += (sender, args) => states.Add(binding.CanExecute("allowed"));
             command.CanExecuteFunc = parameter => Equals(parameter, "allowed");
+            command.CanExecuteChanged += (sender, args) => states.Add(binding.CanExecute("allowed"));
 
             Assert.IsTrue(binding.CanExecute("allowed"));
             Assert.IsFalse(binding.CanExecute("denied"));
