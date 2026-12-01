@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace Mzying2001.SimpleMvvm.Ioc
 {
@@ -9,35 +10,128 @@ namespace Mzying2001.SimpleMvvm.Ioc
     /// </summary>
     public class SimpleIoc
     {
-        private class InstanceEntry
+        private sealed class InstanceEntry
         {
+            public Type Type { get; set; }
             public Lifetime Lifetime { get; set; }
             public object Instance { get; set; }
             public Func<object[], object> Factory { get; set; }
+            public Thread Creator { get; set; }
+        }
 
-            private readonly object _lock = new object();
+        private readonly object _gate = new object();
+        private readonly Dictionary<Type, InstanceEntry> _instanceRegistry = new Dictionary<Type, InstanceEntry>();
+        private readonly Dictionary<Thread, List<InstanceEntry>> _activeFactories = new Dictionary<Thread, List<InstanceEntry>>();
+        private readonly Dictionary<Thread, InstanceEntry> _waitingForCreation = new Dictionary<Thread, InstanceEntry>();
 
-            public object Get(params object[] args)
+        private object Resolve(InstanceEntry entry, params object[] args)
+        {
+            var thread = Thread.CurrentThread;
+            lock (_gate)
             {
-                if (Lifetime == Lifetime.Transient)
-                    return Factory(args);
-                else
+                if (_activeFactories.TryGetValue(thread, out var path) && path.Contains(entry))
                 {
-                    if (Instance == null)
+                    var types = path.ConvertAll(registration => registration.Type);
+                    types.Add(entry.Type);
+                    throw CircularDependency(types);
+                }
+
+                if (entry.Lifetime != Lifetime.Transient)
+                {
+                    while (entry.Creator != null)
+                        WaitForCreation(entry, thread);
+
+                    if (entry.Instance != null)
+                        return entry.Instance;
+
+                    entry.Creator = thread;
+                }
+
+                BeginFactory(entry, thread);
+            }
+
+            return Create(entry, args, thread);
+        }
+
+        private void BeginFactory(InstanceEntry entry, Thread thread)
+        {
+            if (!_activeFactories.TryGetValue(thread, out var path))
+            {
+                path = new List<InstanceEntry>();
+                _activeFactories.Add(thread, path);
+            }
+
+            path.Add(entry);
+        }
+
+        private void WaitForCreation(InstanceEntry entry, Thread thread)
+        {
+            // Follow only the waits managed by this container. Factories run outside the gate.
+            var types = new List<Type> { entry.Type };
+            var dependency = entry;
+            for (var creator = dependency.Creator; creator != null; creator = dependency.Creator)
+            {
+                if (creator == thread)
+                    throw CircularDependency(types);
+                if (!_waitingForCreation.TryGetValue(creator, out dependency))
+                    break;
+                types.Add(dependency.Type);
+            }
+
+            _waitingForCreation.Add(thread, entry);
+            try
+            {
+                Monitor.Wait(_gate);
+            }
+            finally
+            {
+                _waitingForCreation.Remove(thread);
+            }
+        }
+
+        private static InvalidOperationException CircularDependency(List<Type> types)
+        {
+            return new InvalidOperationException($"Circular dependency detected: {string.Join(" -> ", types)}.");
+        }
+
+        private object Create(InstanceEntry entry, object[] args, Thread thread)
+        {
+            object instance = null;
+            try
+            {
+                instance = entry.Factory(args);
+                return instance;
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    var path = _activeFactories[thread];
+                    path.RemoveAt(path.Count - 1);
+                    if (path.Count == 0)
+                        _activeFactories.Remove(thread);
+
+                    if (entry.Creator == thread)
                     {
-                        lock (_lock)
-                        {
-                            if (Instance == null)
-                                Instance = Factory(args);
-                        }
+                        entry.Instance = instance;
+                        entry.Creator = null;
+                        Monitor.PulseAll(_gate);
                     }
-                    return Instance;
                 }
             }
         }
 
-        private readonly ConcurrentDictionary<Type, InstanceEntry>
-            _instanceRegistry = new ConcurrentDictionary<Type, InstanceEntry>();
+        private bool TryAdd(InstanceEntry entry)
+        {
+            lock (_gate)
+            {
+                if (_instanceRegistry.ContainsKey(entry.Type))
+                    return false;
+
+                _instanceRegistry.Add(entry.Type, entry);
+                return true;
+            }
+        }
 
         private readonly ConcurrentDictionary<Type, Type>
             _typeMappings = new ConcurrentDictionary<Type, Type>();
@@ -48,7 +142,8 @@ namespace Mzying2001.SimpleMvvm.Ioc
         public bool IsRegistered(Type type)
         {
             ThrowIfArgumentNull(type, nameof(type));
-            return _instanceRegistry.ContainsKey(type);
+            lock (_gate)
+                return _instanceRegistry.ContainsKey(type);
         }
 
         /// <summary>
@@ -68,8 +163,7 @@ namespace Mzying2001.SimpleMvvm.Ioc
             Type type = typeof(T);
             ThrowIfArgumentNull(instance, nameof(instance));
 
-            return _instanceRegistry.TryAdd(type, new InstanceEntry
-            { Lifetime = Lifetime.Singleton, Instance = instance });
+            return TryAdd(new InstanceEntry { Type = type, Lifetime = Lifetime.Singleton, Instance = instance });
         }
 
         /// <summary>
@@ -111,13 +205,13 @@ namespace Mzying2001.SimpleMvvm.Ioc
             ThrowIfArgumentNull(factory, nameof(factory));
 
             var entry = new InstanceEntry
-            { Lifetime = lifetime, Factory = _ => factory() };
+            { Type = type, Lifetime = lifetime, Factory = _ => factory() };
 
-            if (!_instanceRegistry.TryAdd(type, entry))
+            if (!TryAdd(entry))
                 return false;
 
             if (createImmediately)
-                entry.Get();
+                Resolve(entry);
 
             return true;
         }
@@ -131,8 +225,7 @@ namespace Mzying2001.SimpleMvvm.Ioc
             Type type = typeof(T);
             ThrowIfArgumentNull(factory, nameof(factory));
 
-            return _instanceRegistry.TryAdd(type, new InstanceEntry
-            { Lifetime = lifetime, Factory = args => factory(args) });
+            return TryAdd(new InstanceEntry { Type = type, Lifetime = lifetime, Factory = args => factory(args) });
         }
 
         /// <summary>
@@ -142,14 +235,19 @@ namespace Mzying2001.SimpleMvvm.Ioc
         {
             ThrowIfArgumentNull(type, nameof(type));
 
-            if (_instanceRegistry.TryRemove(type, out InstanceEntry entry))
+            object instance;
+            lock (_gate)
             {
-                if (disposeInstance && entry.Instance is IDisposable disposable)
-                    disposable.Dispose();
-                return true;
+                if (!_instanceRegistry.TryGetValue(type, out var entry))
+                    return false;
+
+                _instanceRegistry.Remove(type);
+                instance = entry.Instance;
             }
 
-            return false;
+            if (disposeInstance && instance is IDisposable disposable)
+                disposable.Dispose();
+            return true;
         }
 
         /// <summary>
@@ -163,38 +261,40 @@ namespace Mzying2001.SimpleMvvm.Ioc
         /// <summary>
         /// Gets an instance of the specified type from the IoC container.
         /// </summary>
-        /// <returns></returns>
         /// <exception cref="KeyNotFoundException"></exception>
+        /// <exception cref="InvalidOperationException">Resolution encountered a circular dependency.</exception>
         public object GetInstance(Type type, params object[] args)
         {
             ThrowIfArgumentNull(type, nameof(type));
-            InstanceEntry entry = null;
 
             if (_typeMappings.TryGetValue(type, out Type mappedType))
                 type = mappedType;
 
-            if (!_instanceRegistry.TryGetValue(type, out entry))
+            return Resolve(FindEntry(type), args);
+        }
+
+        private InstanceEntry FindEntry(Type type)
+        {
+            lock (_gate)
             {
+                if (_instanceRegistry.TryGetValue(type, out var entry))
+                    return entry;
+
                 foreach (var pair in _instanceRegistry)
                 {
                     if (type.IsAssignableFrom(pair.Key))
-                    {
-                        entry = pair.Value;
-                        break;
-                    }
+                        return pair.Value;
                 }
             }
 
-            if (entry == null)
-                throw new KeyNotFoundException($"Unable to resolve type {type}.");
-
-            return entry.Get(args);
+            throw new KeyNotFoundException($"Unable to resolve type {type}.");
         }
 
         /// <summary>
         /// Gets an instance of the specified type from the IoC container.
         /// </summary>
         /// <exception cref="KeyNotFoundException"></exception>
+        /// <exception cref="InvalidOperationException">Resolution encountered a circular dependency.</exception>
         public T GetInstance<T>(params object[] args)
         {
             return (T)GetInstance(typeof(T), args);

@@ -131,6 +131,68 @@ namespace SimpleMvvm.Tests
         }
 
         [TestMethod]
+        [Timeout(15000)]
+        public async Task ConcurrentFactoryCycleReportsBothTypesWithoutDeadlocking()
+        {
+            var container = new SimpleIoc();
+            using (var entered = new Barrier(2))
+            {
+                int serviceCalls = 0;
+                int otherCalls = 0;
+                container.Register<Service>(() =>
+                {
+                    if (Interlocked.Increment(ref serviceCalls) == 1)
+                        Assert.IsTrue(entered.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    container.GetInstance<OtherService>();
+                    return new Service();
+                });
+                container.Register<OtherService>(() =>
+                {
+                    if (Interlocked.Increment(ref otherCalls) == 1)
+                        Assert.IsTrue(entered.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    container.GetInstance<Service>();
+                    return new OtherService();
+                });
+
+                var first = Task.Factory.StartNew(() => Assert.ThrowsException<InvalidOperationException>(
+                    () => container.GetInstance<Service>()), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                var second = Task.Factory.StartNew(() => Assert.ThrowsException<InvalidOperationException>(
+                    () => container.GetInstance<OtherService>()), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                var completion = Task.WhenAll(first, second);
+                Assert.AreSame(completion, await Task.WhenAny(completion, Task.Delay(3000)), "Circular resolution should complete.");
+                foreach (var exception in await completion)
+                {
+                    StringAssert.Contains(exception.Message, nameof(Service));
+                    StringAssert.Contains(exception.Message, nameof(OtherService));
+                }
+            }
+        }
+
+        [TestMethod]
+        public void RecursiveFactoriesReportTheCycleAndAllowRetry()
+        {
+            var container = new SimpleIoc();
+            bool recursive = true;
+            container.Register<Service>(() =>
+            {
+                container.GetInstance<OtherService>();
+                return new Service();
+            });
+            container.Register<OtherService>(() =>
+            {
+                if (recursive)
+                    container.GetInstance<Service>();
+                return new OtherService();
+            }, Lifetime.Transient);
+
+            var exception = Assert.ThrowsException<InvalidOperationException>(() => container.GetInstance<Service>());
+            StringAssert.Contains(exception.Message, nameof(Service));
+            StringAssert.Contains(exception.Message, nameof(OtherService));
+            recursive = false;
+            Assert.IsNotNull(container.GetInstance<Service>());
+        }
+
+        [TestMethod]
         public void ResolutionUsesAnAssignableRegistrationUntilAnExactRegistrationExists()
         {
             var container = new SimpleIoc();
