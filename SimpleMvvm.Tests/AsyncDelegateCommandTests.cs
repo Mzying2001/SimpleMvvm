@@ -114,11 +114,14 @@ namespace SimpleMvvm.Tests
             var second = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
             var context = new QueuedSynchronizationContext();
             var started = new List<string>();
-            ICommand binding = new AsyncDelegateCommand<string>(parameter =>
+            var command = new AsyncDelegateCommand<string>(parameter =>
             {
                 started.Add(parameter);
                 return parameter == "first" ? first.Task : second.Task;
             });
+            ICommand binding = command;
+            var states = new List<bool>();
+            binding.CanExecuteChanged += (sender, args) => states.Add(binding.CanExecute(null));
 
             context.Run(() =>
             {
@@ -137,6 +140,7 @@ namespace SimpleMvvm.Tests
 
             second.SetResult(null);
             context.RunUntil(() => binding.CanExecute(null));
+            CollectionAssert.AreEqual(new[] { false, true }, states);
         }
 
         [TestMethod]

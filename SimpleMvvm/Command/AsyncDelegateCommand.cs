@@ -10,7 +10,7 @@ namespace Mzying2001.SimpleMvvm.Command
     /// </summary>
     public class AsyncDelegateCommand : DelegateCommand
     {
-        private volatile bool _isExecuting = false;
+        private int _pendingExecutions;
         private readonly SemaphoreSlim _semaphore = new SemaphoreSlim(1, 1);
 
         /// <inheritdoc/>
@@ -32,16 +32,23 @@ namespace Mzying2001.SimpleMvvm.Command
         /// </summary>
         private async void InvokeExecuteAsync(object parameter)
         {
-            await _semaphore.WaitAsync();
-
+            bool startsQueue = Interlocked.Increment(ref _pendingExecutions) == 1;
             try
             {
-                _isExecuting = true;
-                RaiseCanExecuteChanged();
+                if (startsQueue)
+                    RaiseCanExecuteChanged();
 
-                var executeAsync = ExecuteAsync;
-                if (executeAsync != null)
-                    await executeAsync(parameter);
+                await _semaphore.WaitAsync();
+                try
+                {
+                    var executeAsync = ExecuteAsync;
+                    if (executeAsync != null)
+                        await executeAsync(parameter);
+                }
+                finally
+                {
+                    _semaphore.Release();
+                }
             }
             catch (OperationCanceledException)
             {
@@ -53,9 +60,8 @@ namespace Mzying2001.SimpleMvvm.Command
             }
             finally
             {
-                _isExecuting = false;
-                _semaphore.Release();
-                RaiseCanExecuteChanged();
+                if (Interlocked.Decrement(ref _pendingExecutions) == 0)
+                    RaiseCanExecuteChanged();
             }
         }
 
@@ -83,10 +89,12 @@ namespace Mzying2001.SimpleMvvm.Command
             }
         }
 
-        /// <inheritdoc/>
+        /// <summary>
+        /// Checks whether the command can execute and has no pending executions.
+        /// </summary>
         protected override bool GetCanExecute(object parameter)
         {
-            return !_isExecuting && base.GetCanExecute(parameter);
+            return Volatile.Read(ref _pendingExecutions) == 0 && base.GetCanExecute(parameter);
         }
 
         /// <summary>
