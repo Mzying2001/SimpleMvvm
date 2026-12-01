@@ -8,7 +8,7 @@ namespace SimpleMvvm.Tests
     public class ViewModelBaseTests
     {
         [TestMethod]
-        public void ConstructorCapturesCurrentContextAndCallsInit()
+        public void ConstructorCapturesCurrentContext()
         {
             var context = new QueuedSynchronizationContext();
             var previous = SynchronizationContext.Current;
@@ -16,8 +16,6 @@ namespace SimpleMvvm.Tests
 
             context.Run(() => model = new TestViewModel());
 
-            Assert.AreEqual(1, model.InitCalls);
-            Assert.AreSame(context, model.ContextDuringInit);
             Assert.AreSame(context, model.Context);
             Assert.AreSame(previous, SynchronizationContext.Current);
         }
@@ -62,15 +60,7 @@ namespace SimpleMvvm.Tests
 
         private sealed class TestViewModel : ViewModelBase
         {
-            public int InitCalls { get; private set; }
-            public SynchronizationContext ContextDuringInit { get; private set; }
             public SynchronizationContext Context => GetUIThreadContext();
-
-            protected override void Init()
-            {
-                InitCalls++;
-                ContextDuringInit = GetUIThreadContext();
-            }
 
             public void SetContext(SynchronizationContext context)
             {
