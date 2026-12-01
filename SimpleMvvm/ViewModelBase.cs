@@ -12,11 +12,10 @@ namespace SimpleMvvm
             = SynchronizationContext.Current;
 
         /// <summary>
-        /// Instantiate the ViewModel and call the Init method.
+        /// Initializes a new ViewModel and captures the current synchronization context.
         /// </summary>
         public ViewModelBase()
         {
-            Init();
         }
 
         /// <summary>
@@ -51,13 +50,6 @@ namespace SimpleMvvm
         protected void InvokeOnUIThreadAsync(Action action)
         {
             _syncContext.Post(_ => action(), null);
-        }
-
-        /// <summary>
-        /// Override this method to initialize the ViewModel.
-        /// </summary>
-        protected virtual void Init()
-        {
         }
     }
 }
