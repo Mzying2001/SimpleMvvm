@@ -18,10 +18,6 @@
     <RepositoryUrl>https://github.com/Mzying2001/SimpleMvvm.git</RepositoryUrl>
   </PropertyGroup>
 
-  <PropertyGroup>
-    <DefineConstants>WPF</DefineConstants>
-  </PropertyGroup>
-
   <ItemGroup>
     <None Include="../README.md">
       <Pack>True</Pack>
