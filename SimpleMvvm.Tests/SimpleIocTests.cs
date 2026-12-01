@@ -41,6 +41,34 @@ namespace SimpleMvvm.Tests
         }
 
         [TestMethod]
+        public void EagerTransientDisposesTheInstanceCreatedDuringRegistration()
+        {
+            var container = new SimpleIoc();
+            var eager = new DisposableService();
+            var resolved = new DisposableService();
+            var instances = new Queue<DisposableService>(new[] { eager, resolved });
+
+            Assert.IsTrue(container.Register(() => instances.Dequeue(), createImmediately: true, lifetime: Lifetime.Transient));
+            Assert.AreEqual(1, eager.DisposeCount);
+            Assert.AreSame(resolved, container.GetInstance<DisposableService>());
+            Assert.IsTrue(container.Unregister<DisposableService>());
+            Assert.AreEqual(0, resolved.DisposeCount);
+        }
+
+        [TestMethod]
+        public void FailedDisposalOfAnEagerTransientRollsBackRegistration()
+        {
+            var container = new SimpleIoc();
+            var expected = new InvalidOperationException("disposal failure");
+            var actual = Assert.ThrowsException<InvalidOperationException>(() => container.Register(
+                () => new DisposableService { OnDispose = () => throw expected },
+                createImmediately: true, lifetime: Lifetime.Transient));
+
+            Assert.AreSame(expected, actual);
+            Assert.IsFalse(container.IsRegistered<DisposableService>());
+        }
+
+        [TestMethod]
         public void SingletonFactoryRunsOnFirstResolution()
         {
             var container = new SimpleIoc();
@@ -460,10 +488,12 @@ namespace SimpleMvvm.Tests
         private sealed class DisposableService : IDisposable
         {
             public int DisposeCount { get; private set; }
+            public Action OnDispose { get; set; }
 
             public void Dispose()
             {
                 DisposeCount++;
+                OnDispose?.Invoke();
             }
         }
     }

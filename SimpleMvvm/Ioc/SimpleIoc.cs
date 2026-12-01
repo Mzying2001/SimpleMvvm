@@ -108,6 +108,8 @@ namespace Mzying2001.SimpleMvvm.Ioc
             try
             {
                 instance = entry.Factory(args);
+                if (createImmediately && entry.Lifetime == Lifetime.Transient && instance is IDisposable temporary)
+                    temporary.Dispose();
                 succeeded = true;
             }
             finally
@@ -218,7 +220,8 @@ namespace Mzying2001.SimpleMvvm.Ioc
         /// Registers a type to the IoC container using constructor injection.
         /// </summary>
         /// <returns>True if the type was registered, false if it was already registered.</returns>
-        /// <remarks>If immediate creation fails, the registration is removed and the exception is propagated.</remarks>
+        /// <remarks>Immediate creation disposes any temporary disposable transient instance.
+        /// If creation or disposal fails, the registration is removed and the exception is propagated.</remarks>
         public bool Register<T>(bool createImmediately = false, Lifetime lifetime = Lifetime.Singleton)
             where T : new()
         {
@@ -238,7 +241,8 @@ namespace Mzying2001.SimpleMvvm.Ioc
         /// Registers a factory method to the IoC container.
         /// </summary>
         /// <returns>True if the type was registered, false if it was already registered.</returns>
-        /// <remarks>If immediate creation fails, the registration is removed and the exception is propagated.</remarks>
+        /// <remarks>Immediate creation disposes any temporary disposable transient instance.
+        /// If creation or disposal fails, the registration is removed and the exception is propagated.</remarks>
         public bool Register<T>(Func<T> factory, bool createImmediately = false, Lifetime lifetime = Lifetime.Singleton)
         {
             Type type = typeof(T);
