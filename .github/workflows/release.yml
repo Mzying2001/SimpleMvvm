@@ -88,4 +88,4 @@ jobs:
           VERSION: ${{ needs.publish_nuget.outputs.version }}
         run: |
           git push origin "${GITHUB_SHA}:refs/tags/${VERSION}"
-          gh release create "$VERSION" --verify-tag --title "$VERSION" --generate-notes
+          gh release create "$VERSION" --verify-tag --title "$VERSION"
