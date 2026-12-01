@@ -180,6 +180,24 @@ namespace SimpleMvvm.Tests
         }
 
         [TestMethod]
+        public async Task BaseExecuteAsyncSetterConfiguresGenericCommand()
+        {
+            var values = new List<object>();
+            AsyncDelegateCommand command = new AsyncDelegateCommand<int>();
+
+            command.ExecuteAsync = value =>
+            {
+                values.Add(value);
+                return Task.CompletedTask;
+            };
+            await command.ExecuteAsync(7);
+            command.ExecuteAsync = null;
+            await command.ExecuteAsync(8);
+
+            CollectionAssert.AreEqual(new object[] { 7 }, values);
+        }
+
+        [TestMethod]
         public void CancellationDoesNotReportExecutionFailure()
         {
             var context = new QueuedSynchronizationContext();

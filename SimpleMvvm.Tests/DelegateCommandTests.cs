@@ -148,6 +148,24 @@ namespace SimpleMvvm.Tests
         }
 
         [TestMethod]
+        public void BaseExecuteSetterConfiguresGenericCommands()
+        {
+            var values = new List<object>();
+            DelegateCommand synchronous = new DelegateCommand<int>();
+            DelegateCommand asynchronous = new AsyncDelegateCommand<int>();
+
+            foreach (var command in new[] { synchronous, asynchronous })
+            {
+                command.Execute = values.Add;
+                ((ICommand)command).Execute(7);
+                command.Execute = null;
+                ((ICommand)command).Execute(8);
+            }
+
+            CollectionAssert.AreEqual(new object[] { 7, 7 }, values);
+        }
+
+        [TestMethod]
         public void GenericCommandUsesAnActionAssignedAfterConstruction()
         {
             var command = new DelegateCommand<string>();

@@ -9,8 +9,14 @@ namespace Mzying2001.SimpleMvvm.Command
     /// </summary>
     public class AsyncDelegateCommand<TParam> : AsyncDelegateCommand
     {
-        /// <inheritdoc/>
-        public override Func<object, Task> ExecuteAsync => InvokeExecuteAsyncGeneric;
+        /// <summary>
+        /// Gets the generic invocation delegate or sets an asynchronous action to receive the typed parameter.
+        /// </summary>
+        public override Func<object, Task> ExecuteAsync
+        {
+            get => InvokeExecuteAsyncGeneric;
+            set => ExecuteAsyncGeneric = value == null ? (Func<TParam, Task>)null : parameter => value(parameter);
+        }
 
         /// <summary>
         /// Asynchronous method to be called when the command is invoked.

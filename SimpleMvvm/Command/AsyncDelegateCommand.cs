@@ -13,8 +13,21 @@ namespace Mzying2001.SimpleMvvm.Command
         private int _pendingExecutions;
         private readonly SemaphoreSlim _semaphore = new SemaphoreSlim(1, 1);
 
-        /// <inheritdoc/>
-        public override Action<object> Execute => InvokeExecuteAsync;
+        /// <summary>
+        /// Gets the command invocation delegate or sets a synchronous action to run through the command.
+        /// </summary>
+        public override Action<object> Execute
+        {
+            get => InvokeExecuteAsync;
+            set
+            {
+                ExecuteAsync = value == null ? (Func<object, Task>)null : parameter =>
+                {
+                    value(parameter);
+                    return Task.FromResult(0);
+                };
+            }
+        }
 
         /// <summary>
         /// Asynchronous method to be called when the command is invoked.

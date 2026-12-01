@@ -8,8 +8,14 @@ namespace Mzying2001.SimpleMvvm.Command
     /// </summary>
     public class DelegateCommand<TParam> : DelegateCommand
     {
-        /// <inheritdoc/>
-        public override Action<object> Execute => InvokeExecuteGeneric;
+        /// <summary>
+        /// Gets the command invocation delegate or sets an action to receive the typed parameter.
+        /// </summary>
+        public override Action<object> Execute
+        {
+            get => InvokeExecuteGeneric;
+            set => ExecuteGeneric = value == null ? (Action<TParam>)null : parameter => value(parameter);
+        }
 
         /// <summary>
         /// Generic Execute delegate.
