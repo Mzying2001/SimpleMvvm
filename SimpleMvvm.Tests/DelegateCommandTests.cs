@@ -1,7 +1,9 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using SimpleMvvm.Command;
+using Mzying2001.SimpleMvvm.Command;
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Input;
 
 namespace SimpleMvvm.Tests
@@ -24,6 +26,14 @@ namespace SimpleMvvm.Tests
             ((ICommand)new DelegateCommand(() => calls.Add("parameterless"))).Execute(parameter);
 
             CollectionAssert.AreEqual(new[] { parameter, "parameter", "parameterless" }, calls);
+        }
+
+        [TestMethod]
+        public void NullParameterlessActionLeavesCommandUnconfigured()
+        {
+            var command = new DelegateCommand((Action)null);
+            ((ICommand)command).Execute(null);
+            Assert.IsNull(command.Execute);
         }
 
         [TestMethod]
@@ -77,6 +87,39 @@ namespace SimpleMvvm.Tests
         }
 
         [TestMethod]
+        public void ReplacingCanExecutePredicateNotifiesWhenTheDelegateChanges()
+        {
+            var command = new DelegateCommand();
+            ICommand binding = command;
+            var states = new List<bool>();
+            binding.CanExecuteChanged += (sender, args) => states.Add(binding.CanExecute(null));
+            Func<object, bool> deny = _ => false;
+
+            command.CanExecuteFunc = deny;
+            command.CanExecuteFunc = deny;
+            command.CanExecuteFunc = null;
+
+            CollectionAssert.AreEqual(new[] { false, true }, states);
+        }
+
+        [TestMethod]
+        public void CanExecuteChangedUsesTheSubscriptionContextAcrossThreads()
+        {
+            var command = new DelegateCommand();
+            var context = new QueuedSynchronizationContext();
+            int owner = Thread.CurrentThread.ManagedThreadId;
+            int notifiedOn = 0;
+            context.Run(() => command.CanExecuteChanged += (sender, args) =>
+                notifiedOn = Thread.CurrentThread.ManagedThreadId);
+
+            Task.Run(() => command.CanExecute = false).GetAwaiter().GetResult();
+            Assert.AreEqual(0, notifiedOn);
+            context.RunNext();
+
+            Assert.AreEqual(owner, notifiedOn);
+        }
+
+        [TestMethod]
         public void GenericCommandPassesValuesAndTreatsNullAsDefault()
         {
             var values = new List<int>();
@@ -88,6 +131,46 @@ namespace SimpleMvvm.Tests
 
             CollectionAssert.AreEqual(new[] { 7, 0 }, values);
             Assert.ThrowsException<InvalidCastException>(() => binding.Execute("7"));
+        }
+
+        [TestMethod]
+        public void GenericCommandsRejectIncompatibleParametersBeforeEvaluatingPredicate()
+        {
+            var synchronous = new DelegateCommand<int>();
+            var asynchronous = new AsyncDelegateCommand<int>();
+            int evaluations = 0;
+            synchronous.CanExecuteFunc = asynchronous.CanExecuteFunc = _ =>
+            {
+                evaluations++;
+                return true;
+            };
+
+            foreach (ICommand command in new ICommand[] { synchronous, asynchronous })
+            {
+                Assert.IsFalse(command.CanExecute("7"));
+                Assert.IsTrue(command.CanExecute(7));
+                Assert.IsTrue(command.CanExecute(null));
+            }
+
+            Assert.AreEqual(4, evaluations);
+        }
+
+        [TestMethod]
+        public void BaseExecuteSetterConfiguresGenericCommands()
+        {
+            var values = new List<object>();
+            DelegateCommand synchronous = new DelegateCommand<int>();
+            DelegateCommand asynchronous = new AsyncDelegateCommand<int>();
+
+            foreach (var command in new[] { synchronous, asynchronous })
+            {
+                command.Execute = values.Add;
+                ((ICommand)command).Execute(7);
+                command.Execute = null;
+                ((ICommand)command).Execute(8);
+            }
+
+            CollectionAssert.AreEqual(new object[] { 7, 7 }, values);
         }
 
         [TestMethod]

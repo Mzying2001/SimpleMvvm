@@ -1,5 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using SimpleMvvm.Messaging;
+using Mzying2001.SimpleMvvm.Messaging;
 using System;
 
 namespace SimpleMvvm.Tests

@@ -1,12 +1,17 @@
 ﻿using System;
 
-namespace SimpleMvvm.Internal
+namespace Mzying2001.SimpleMvvm.Internal
 {
     /// <summary>
     /// Internal helper class for type casting operations.
     /// </summary>
     internal static class TypeHelper
     {
+        public static bool CanCast<T>(object obj)
+        {
+            return obj == null || obj is T;
+        }
+
         /// <summary>
         /// Casts the given object to the specified type.
         /// </summary>

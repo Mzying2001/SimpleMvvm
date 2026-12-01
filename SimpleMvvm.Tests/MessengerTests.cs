@@ -1,7 +1,8 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using SimpleMvvm.Messaging;
+using Mzying2001.SimpleMvvm.Messaging;
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
@@ -75,19 +76,25 @@ namespace SimpleMvvm.Tests
             Assert.AreEqual(0, other.Count);
         }
 
-        [TestMethod]
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
         [Timeout(10000)]
-        public async Task SendAsyncReportsHandlerExceptions()
+        public async Task SendAndSendAsyncPreserveHandlerExceptionWrapping(bool keepAlive)
         {
             var messenger = new Messenger();
             var expected = new InvalidOperationException("handler failed");
-            messenger.Register("failure", _ => throw expected, keepAlive: true);
+            Action<object> action = _ => throw expected;
+            messenger.Register("failure", action, keepAlive);
 
-            var send = messenger.SendAsync("failure", null);
-            Assert.AreSame(send, await Task.WhenAny(send, Task.Delay(TimeSpan.FromSeconds(5))));
+            var synchronousException = Assert.ThrowsException<TargetInvocationException>(
+                () => messenger.Send("failure", null));
+            var asynchronousException = await Assert.ThrowsExceptionAsync<TargetInvocationException>(
+                () => messenger.SendAsync("failure", null));
 
-            Assert.IsTrue(send.IsFaulted);
-            Assert.AreSame(expected, send.Exception.InnerException.GetBaseException());
+            Assert.AreSame(expected, synchronousException.InnerException);
+            Assert.AreSame(expected, asynchronousException.InnerException);
+            GC.KeepAlive(action);
         }
 
         [TestMethod]
@@ -113,6 +120,46 @@ namespace SimpleMvvm.Tests
             messenger.Send(token, null);
             Assert.AreEqual(3, subscriber.Deliveries);
             GC.KeepAlive(subscriber);
+        }
+
+        [TestMethod]
+        public void UnregisterDoesNotMatchTheLastHandlerOfAMulticastDelegate()
+        {
+            const string token = "multicast";
+            var messenger = new Messenger();
+            var subscriber = new Subscriber();
+            Action<object> multicast = subscriber.Ignore;
+            multicast += subscriber.Receive;
+            messenger.Register(token, subscriber.Receive);
+
+            Assert.IsFalse(messenger.Unregister(token, multicast));
+            messenger.Send(token, null);
+
+            Assert.AreEqual(1, subscriber.Deliveries);
+        }
+
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void BoundStaticActionsAreInvokedAndMatchedByTheirBoundTarget(bool keepAlive)
+        {
+            const string token = "bound-static";
+            var messenger = new Messenger();
+            var first = new Subscriber();
+            var second = new Subscriber();
+            messenger.Register(token, CreateBoundStaticAction(first), keepAlive);
+            messenger.Register(token, CreateBoundStaticAction(second), keepAlive);
+
+            messenger.Send(token, null);
+            Assert.AreEqual(1, first.Deliveries);
+            Assert.AreEqual(1, second.Deliveries);
+
+            Assert.IsTrue(messenger.Unregister(token, CreateBoundStaticAction(first)));
+            messenger.Send(token, null);
+            Assert.AreEqual(1, first.Deliveries);
+            Assert.AreEqual(2, second.Deliveries);
+            GC.KeepAlive(first);
+            GC.KeepAlive(second);
         }
 
         [TestMethod]
@@ -148,6 +195,54 @@ namespace SimpleMvvm.Tests
             Assert.AreEqual("action", multicastException.ParamName);
             messenger.Send("multicast", null);
             Assert.AreEqual(0, subscriber.Deliveries);
+            Assert.IsFalse(messenger.UnregisterAll("null"));
+            Assert.IsFalse(messenger.UnregisterAll("multicast"));
+        }
+
+        [TestMethod]
+        public void UnregisteringTheLastSubscriberRemovesTheToken()
+        {
+            var messenger = new Messenger();
+            var subscriber = new Subscriber();
+            messenger.Register("token", subscriber.Receive, keepAlive: true);
+
+            Assert.IsTrue(messenger.Unregister("token", subscriber.Receive));
+            Assert.IsFalse(messenger.UnregisterAll("token"));
+        }
+
+        [TestMethod]
+        [Timeout(15000)]
+        public async Task RemovingLastSubscribersDoesNotLoseConcurrentRegistrations()
+        {
+            var messenger = new Messenger();
+            var outgoing = new Subscriber();
+            var incoming = new Subscriber();
+            const int tokenCount = 100;
+            for (int i = 0; i < tokenCount; i++)
+                messenger.Register(i.ToString(), outgoing.Receive, keepAlive: true);
+
+            using (var start = new System.Threading.Barrier(2))
+            {
+                var remove = Task.Run(() =>
+                {
+                    Assert.IsTrue(start.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    for (int i = 0; i < tokenCount; i++)
+                        Assert.IsTrue(messenger.Unregister(i.ToString(), outgoing.Receive));
+                    messenger.CleanupAll();
+                });
+                var add = Task.Run(() =>
+                {
+                    Assert.IsTrue(start.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    for (int i = 0; i < tokenCount; i++)
+                        messenger.Register(i.ToString(), incoming.Receive, keepAlive: true);
+                });
+                await Task.WhenAll(remove, add);
+            }
+
+            for (int i = 0; i < tokenCount; i++)
+                messenger.Send(i.ToString(), null);
+            Assert.AreEqual(tokenCount, incoming.Deliveries);
+            Assert.AreEqual(0, outgoing.Deliveries);
         }
 
         [TestMethod]
@@ -171,14 +266,45 @@ namespace SimpleMvvm.Tests
             Assert.AreEqual(0, messenger.Cleanup("first"));
             Assert.AreEqual(2, messenger.CleanupAll());
             Assert.AreEqual(0, messenger.CleanupAll());
+            Assert.IsFalse(messenger.UnregisterAll("second"));
+            Assert.IsFalse(messenger.UnregisterAll("third"));
         }
 
         [TestMethod]
-        public void KeepAlivePreservesInstanceSubscriptionThroughCollection()
+        public void WeakSubscriptionCanDeliverAfterCollectionWhileItsTargetIsAlive()
+        {
+            const string token = "live-weak-target";
+            var messenger = new Messenger();
+            var subscriber = new Subscriber();
+            RegisterWeakSubscriber(messenger, token, subscriber);
+            CollectGarbage();
+
+            Assert.AreEqual(0, messenger.Cleanup(token));
+            messenger.Send(token, null);
+            Assert.AreEqual(1, subscriber.Deliveries);
+            GC.KeepAlive(subscriber);
+        }
+
+        [TestMethod]
+        public void WeakBoundStaticSubscriptionIsRemovedAfterItsTargetIsCollected()
+        {
+            const string token = "weak-bound-static";
+            var messenger = new Messenger();
+            var target = RegisterTemporarySubscriber(messenger, token, false, bindStatic: true);
+            CollectSubscriber(target);
+
+            messenger.Send(token, null);
+            Assert.AreEqual(1, messenger.Cleanup(token));
+        }
+
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void KeepAlivePreservesBoundTargetThroughCollection(bool bindStatic)
         {
             const string token = "kept";
             var messenger = new Messenger();
-            var target = RegisterTemporarySubscriber(messenger, token, true);
+            var target = RegisterTemporarySubscriber(messenger, token, true, bindStatic);
             CollectGarbage();
 
             Assert.AreEqual(0, messenger.Cleanup(token));
@@ -202,11 +328,30 @@ namespace SimpleMvvm.Tests
             ((List<string>)message).Add("received");
         }
 
+        private static Action<object> CreateBoundStaticAction(Subscriber subscriber)
+        {
+            Action<Subscriber, object> receive = ReceiveBoundMessage;
+            return (Action<object>)Delegate.CreateDelegate(typeof(Action<object>), subscriber, receive.Method);
+        }
+
+        private static void ReceiveBoundMessage(Subscriber subscriber, object message)
+        {
+            subscriber.Receive(message);
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static WeakReference RegisterTemporarySubscriber(Messenger messenger, string token, bool keepAlive)
+        private static void RegisterWeakSubscriber(Messenger messenger, string token, Subscriber subscriber)
+        {
+            messenger.Register(token, subscriber.Receive);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static WeakReference RegisterTemporarySubscriber(
+            Messenger messenger, string token, bool keepAlive, bool bindStatic = false)
         {
             var subscriber = new Subscriber();
-            messenger.Register(token, subscriber.Receive, keepAlive);
+            var action = bindStatic ? CreateBoundStaticAction(subscriber) : (Action<object>)subscriber.Receive;
+            messenger.Register(token, action, keepAlive);
             return new WeakReference(subscriber);
         }
 

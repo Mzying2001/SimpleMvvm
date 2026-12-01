@@ -2,7 +2,8 @@
 
   <PropertyGroup>
     <UseWPF>true</UseWPF>
-    <Version>1.1.6</Version>
+    <Version>2.0.0</Version>
+    <RootNamespace>Mzying2001.SimpleMvvm</RootNamespace>
     <TargetFrameworks>netstandard2.0;net45;net6.0-windows;net8.0-windows</TargetFrameworks>
   </PropertyGroup>
 
@@ -16,10 +17,6 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/Mzying2001/SimpleMvvm.git</RepositoryUrl>
-  </PropertyGroup>
-
-  <PropertyGroup>
-    <DefineConstants>WPF</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

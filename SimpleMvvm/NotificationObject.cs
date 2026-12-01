@@ -2,7 +2,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
-namespace SimpleMvvm
+namespace Mzying2001.SimpleMvvm
 {
     /// <summary>
     /// Notifies clients that a property value has changed.

@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Threading;
 
-namespace SimpleMvvm.Command
+namespace Mzying2001.SimpleMvvm.Command
 {
     /// <summary>
     /// Defines delegate command.
@@ -9,6 +9,7 @@ namespace SimpleMvvm.Command
     public class DelegateCommand : AbstractCommand
     {
         private int _canExecuteFlag = 1;
+        private Func<object, bool> _canExecuteFunc;
         /// <summary>
         /// Determines whether the command can execute in its current state.
         /// This property has a higher priority than the <see cref="CanExecuteFunc"/> delegate.
@@ -25,9 +26,17 @@ namespace SimpleMvvm.Command
         }
 
         /// <summary>
-        /// Delegate to determine whether the command can execute. 
+        /// Delegate to determine whether the command can execute. Changing it raises <see cref="AbstractCommand.CanExecuteChanged"/>.
         /// </summary>
-        public Func<object, bool> CanExecuteFunc { get; set; }
+        public Func<object, bool> CanExecuteFunc
+        {
+            get => Volatile.Read(ref _canExecuteFunc);
+            set
+            {
+                if (Interlocked.Exchange(ref _canExecuteFunc, value) != value)
+                    RaiseCanExecuteChanged();
+            }
+        }
 
         /// <summary>
         /// Defines the method to be called when the command is invoked.
@@ -52,7 +61,8 @@ namespace SimpleMvvm.Command
         /// <summary>
         /// Instantiate a DelegateCommand with Execute Action.
         /// </summary>
-        public DelegateCommand(Action executeAction) : this(_ => executeAction())
+        /// <param name="executeAction">The action to run, or null to leave it unset.</param>
+        public DelegateCommand(Action executeAction) : this(executeAction == null ? (Action<object>)null : _ => executeAction())
         {
         }
 

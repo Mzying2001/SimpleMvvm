@@ -1,24 +1,66 @@
 ﻿using System;
-
-#if WPF || MAUI
+using System.Threading;
 using System.Windows.Input;
-#elif UWP
-using Windows.UI.Xaml.Input;
-#elif WINUI
-using Microsoft.UI.Xaml.Input;
-#else
-#error Unsupported platform. Please define WPF, MAUI, UWP, or WINUI.
+#if !NETSTANDARD
+using System.Windows.Threading;
 #endif
 
-namespace SimpleMvvm.Command
+namespace Mzying2001.SimpleMvvm.Command
 {
     /// <summary>
     /// Abstract base class for commands that implements the <see cref="ICommand"/> interface.
     /// </summary>
     public abstract class AbstractCommand : ICommand
     {
-        /// <inheritdoc/>
-        public event EventHandler CanExecuteChanged;
+        private readonly object _notificationLock = new object();
+        private EventHandler _canExecuteChanged;
+        private SynchronizationContext _notificationContext;
+        private Thread _notificationThread;
+
+        /// <summary>
+        /// Occurs when command availability changes. The first subscription with a synchronization
+        /// context or existing WPF dispatcher determines the notification thread.
+        /// </summary>
+        public event EventHandler CanExecuteChanged
+        {
+            add
+            {
+                lock (_notificationLock)
+                {
+                    if (value != null && _notificationContext == null)
+                        CaptureNotificationContext();
+                    _canExecuteChanged += value;
+                }
+            }
+            remove
+            {
+                lock (_notificationLock)
+                    _canExecuteChanged -= value;
+            }
+        }
+
+        private void CaptureNotificationContext()
+        {
+            var thread = Thread.CurrentThread;
+            var context = SynchronizationContext.Current;
+            if (context?.GetType() == typeof(SynchronizationContext))
+                context = null;
+
+#if !NETSTANDARD
+            if (context == null)
+            {
+                var dispatcher = Dispatcher.FromThread(thread);
+                if (dispatcher != null)
+                    context = new DispatcherSynchronizationContext(dispatcher);
+            }
+#endif
+
+            if (context != null)
+            {
+                _notificationContext = context;
+                _notificationThread = thread;
+            }
+        }
 
         /// <inheritdoc/>
         bool ICommand.CanExecute(object parameter)
@@ -33,11 +75,27 @@ namespace SimpleMvvm.Command
         }
 
         /// <summary>
-        /// Raises the CanExecuteChanged event.
+        /// Raises the CanExecuteChanged event, posting to the notification thread when called from another thread.
         /// </summary>
         public void RaiseCanExecuteChanged()
         {
-            CanExecuteChanged?.Invoke(this, EventArgs.Empty);
+            EventHandler handlers;
+            SynchronizationContext context;
+            Thread thread;
+            lock (_notificationLock)
+            {
+                handlers = _canExecuteChanged;
+                context = _notificationContext;
+                thread = _notificationThread;
+            }
+
+            if (handlers == null)
+                return;
+
+            if (context == null || thread == Thread.CurrentThread)
+                handlers(this, EventArgs.Empty);
+            else
+                context.Post(_ => handlers(this, EventArgs.Empty), null);
         }
 
         /// <summary>

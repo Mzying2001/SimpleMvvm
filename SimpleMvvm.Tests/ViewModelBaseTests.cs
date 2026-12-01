@@ -1,4 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Mzying2001.SimpleMvvm;
 using System;
 using System.Threading;
 
@@ -8,7 +9,7 @@ namespace SimpleMvvm.Tests
     public class ViewModelBaseTests
     {
         [TestMethod]
-        public void ConstructorCapturesCurrentContextAndCallsInit()
+        public void ConstructorCapturesCurrentContext()
         {
             var context = new QueuedSynchronizationContext();
             var previous = SynchronizationContext.Current;
@@ -16,8 +17,6 @@ namespace SimpleMvvm.Tests
 
             context.Run(() => model = new TestViewModel());
 
-            Assert.AreEqual(1, model.InitCalls);
-            Assert.AreSame(context, model.ContextDuringInit);
             Assert.AreSame(context, model.Context);
             Assert.AreSame(previous, SynchronizationContext.Current);
         }
@@ -48,6 +47,25 @@ namespace SimpleMvvm.Tests
         }
 
         [TestMethod]
+        public void UiInvocationExplainsHowToSetMissingContext()
+        {
+            var previous = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null);
+            try
+            {
+                var model = new TestViewModel();
+                var send = Assert.ThrowsException<InvalidOperationException>(() => model.Invoke(() => { }));
+                var post = Assert.ThrowsException<InvalidOperationException>(() => model.Post(() => { }));
+                StringAssert.Contains(send.Message, "SetUIThreadContext");
+                Assert.AreEqual(send.Message, post.Message);
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+        }
+
+        [TestMethod]
         public void SetContextRejectsNullAndKeepsTheCurrentContext()
         {
             var model = new TestViewModel();
@@ -62,15 +80,7 @@ namespace SimpleMvvm.Tests
 
         private sealed class TestViewModel : ViewModelBase
         {
-            public int InitCalls { get; private set; }
-            public SynchronizationContext ContextDuringInit { get; private set; }
             public SynchronizationContext Context => GetUIThreadContext();
-
-            protected override void Init()
-            {
-                InitCalls++;
-                ContextDuringInit = GetUIThreadContext();
-            }
 
             public void SetContext(SynchronizationContext context)
             {

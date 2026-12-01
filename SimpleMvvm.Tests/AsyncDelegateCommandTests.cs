@@ -1,5 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using SimpleMvvm.Command;
+using Mzying2001.SimpleMvvm.Command;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -41,6 +41,14 @@ namespace SimpleMvvm.Tests
             withoutParameter.Execute(parameter);
 
             CollectionAssert.AreEqual(new[] { parameter, "parameter", "parameterless" }, calls);
+        }
+
+        [TestMethod]
+        public void NullParameterlessAsyncActionLeavesCommandUnconfigured()
+        {
+            var command = new AsyncDelegateCommand((Func<Task>)null);
+            Assert.IsNull(command.ExecuteAsync);
+            ((ICommand)command).Execute(null);
         }
 
         [TestMethod]
@@ -89,8 +97,8 @@ namespace SimpleMvvm.Tests
             var command = new AsyncDelegateCommand(() => completion.Task);
             ICommand binding = command;
             var states = new List<bool>();
-            command.CanExecuteChanged += (sender, args) => states.Add(binding.CanExecute("allowed"));
             command.CanExecuteFunc = parameter => Equals(parameter, "allowed");
+            command.CanExecuteChanged += (sender, args) => states.Add(binding.CanExecute("allowed"));
 
             Assert.IsTrue(binding.CanExecute("allowed"));
             Assert.IsFalse(binding.CanExecute("denied"));
@@ -114,11 +122,14 @@ namespace SimpleMvvm.Tests
             var second = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
             var context = new QueuedSynchronizationContext();
             var started = new List<string>();
-            ICommand binding = new AsyncDelegateCommand<string>(parameter =>
+            var command = new AsyncDelegateCommand<string>(parameter =>
             {
                 started.Add(parameter);
                 return parameter == "first" ? first.Task : second.Task;
             });
+            ICommand binding = command;
+            var states = new List<bool>();
+            binding.CanExecuteChanged += (sender, args) => states.Add(binding.CanExecute(null));
 
             context.Run(() =>
             {
@@ -137,6 +148,7 @@ namespace SimpleMvvm.Tests
 
             second.SetResult(null);
             context.RunUntil(() => binding.CanExecute(null));
+            CollectionAssert.AreEqual(new[] { false, true }, states);
         }
 
         [TestMethod]
@@ -149,14 +161,19 @@ namespace SimpleMvvm.Tests
             var command = new AsyncDelegateCommand(() => completion.Task);
             ICommand binding = command;
             var states = new List<bool>();
+            var parameter = new object();
+            AsyncCommandExecutionFailedEventArgs failure = null;
+            command.ExecutionFailed += (sender, args) => failure = args;
             command.CanExecuteChanged += (sender, args) => states.Add(binding.CanExecute(null));
-            context.Run(() => binding.Execute(null));
+            context.Run(() => binding.Execute(parameter));
 
             completion.SetException(expected);
             context.RunUntil(() => binding.CanExecute(null));
-            var actual = Assert.ThrowsException<InvalidOperationException>(context.RunNext);
-
-            Assert.AreSame(expected, actual);
+            bool drained = false;
+            context.Post(_ => drained = true, null);
+            context.RunUntil(() => drained);
+            Assert.AreSame(expected, failure.Exception);
+            Assert.AreSame(parameter, failure.Parameter);
             var ranAgain = false;
             command.ExecuteAsync = _ =>
             {
@@ -168,6 +185,42 @@ namespace SimpleMvvm.Tests
             Assert.IsTrue(ranAgain);
             Assert.IsTrue(binding.CanExecute(null));
             CollectionAssert.AreEqual(new[] { false, true, false, true }, states);
+        }
+
+        [TestMethod]
+        public async Task BaseExecuteAsyncSetterConfiguresGenericCommand()
+        {
+            var values = new List<object>();
+            AsyncDelegateCommand command = new AsyncDelegateCommand<int>();
+
+            command.ExecuteAsync = value =>
+            {
+                values.Add(value);
+                return Task.CompletedTask;
+            };
+            await command.ExecuteAsync(7);
+            command.ExecuteAsync = null;
+            await command.ExecuteAsync(8);
+
+            CollectionAssert.AreEqual(new object[] { 7 }, values);
+        }
+
+        [TestMethod]
+        public void CancellationDoesNotReportExecutionFailure()
+        {
+            var context = new QueuedSynchronizationContext();
+            var command = new AsyncDelegateCommand(() => Task.FromCanceled(new System.Threading.CancellationToken(true)));
+            bool reported = false;
+            command.ExecutionFailed += (sender, args) => reported = true;
+            ICommand binding = command;
+
+            context.Run(() => binding.Execute(null));
+            bool drained = false;
+            context.Post(_ => drained = true, null);
+            context.RunUntil(() => drained);
+
+            Assert.IsFalse(reported);
+            Assert.IsTrue(binding.CanExecute(null));
         }
     }
 }

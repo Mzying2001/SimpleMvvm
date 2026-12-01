@@ -1,7 +1,7 @@
-﻿using SimpleMvvm.Internal;
+﻿using Mzying2001.SimpleMvvm.Internal;
 using System;
 
-namespace SimpleMvvm.Messaging
+namespace Mzying2001.SimpleMvvm.Messaging
 {
     /// <summary>
     /// Proxy to exchange data between the message handler and the message sender.

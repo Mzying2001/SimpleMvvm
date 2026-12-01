@@ -1,5 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using SimpleMvvm.Ioc;
+using Mzying2001.SimpleMvvm.Ioc;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -41,6 +41,34 @@ namespace SimpleMvvm.Tests
         }
 
         [TestMethod]
+        public void EagerTransientDisposesTheInstanceCreatedDuringRegistration()
+        {
+            var container = new SimpleIoc();
+            var eager = new DisposableService();
+            var resolved = new DisposableService();
+            var instances = new Queue<DisposableService>(new[] { eager, resolved });
+
+            Assert.IsTrue(container.Register(() => instances.Dequeue(), createImmediately: true, lifetime: Lifetime.Transient));
+            Assert.AreEqual(1, eager.DisposeCount);
+            Assert.AreSame(resolved, container.GetInstance<DisposableService>());
+            Assert.IsTrue(container.Unregister<DisposableService>());
+            Assert.AreEqual(0, resolved.DisposeCount);
+        }
+
+        [TestMethod]
+        public void FailedDisposalOfAnEagerTransientRollsBackRegistration()
+        {
+            var container = new SimpleIoc();
+            var expected = new InvalidOperationException("disposal failure");
+            var actual = Assert.ThrowsException<InvalidOperationException>(() => container.Register(
+                () => new DisposableService { OnDispose = () => throw expected },
+                createImmediately: true, lifetime: Lifetime.Transient));
+
+            Assert.AreSame(expected, actual);
+            Assert.IsFalse(container.IsRegistered<DisposableService>());
+        }
+
+        [TestMethod]
         public void SingletonFactoryRunsOnFirstResolution()
         {
             var container = new SimpleIoc();
@@ -77,6 +105,24 @@ namespace SimpleMvvm.Tests
         }
 
         [DataTestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public void SingletonCachesASuccessfulNullFactoryResult(bool createImmediately)
+        {
+            var container = new SimpleIoc();
+            int calls = 0;
+            Assert.IsTrue(container.Register<Service>(() =>
+            {
+                calls++;
+                return null;
+            }, createImmediately: createImmediately));
+
+            Assert.IsNull(container.GetInstance<Service>());
+            Assert.IsNull(container.GetInstance<Service>());
+            Assert.AreEqual(1, calls);
+        }
+
+        [DataTestMethod]
         [DataRow(Lifetime.Singleton)]
         [DataRow(Lifetime.Transient)]
         public void ParameterizedFactoryReceivesArgumentsWhenCreatingAnInstance(Lifetime lifetime)
@@ -99,6 +145,55 @@ namespace SimpleMvvm.Tests
                 Assert.AreNotSame(first, second);
                 Assert.AreEqual("second", second.Name);
                 Assert.AreEqual(20, second.Value);
+            }
+        }
+
+        [DataTestMethod]
+        [DataRow(Lifetime.Singleton)]
+        [DataRow(Lifetime.Transient)]
+        public void EagerFactoryFailureRollsBackRegistration(Lifetime lifetime)
+        {
+            var container = new SimpleIoc();
+            var expected = new InvalidOperationException("eager failure");
+            var actual = Assert.ThrowsException<InvalidOperationException>(() =>
+                container.Register<Service>(() => throw expected, createImmediately: true, lifetime: lifetime));
+
+            Assert.AreSame(expected, actual);
+            Assert.IsFalse(container.IsRegistered<Service>());
+            Assert.IsTrue(container.Register<Service>());
+        }
+
+        [TestMethod]
+        [Timeout(15000)]
+        public async Task FailedEagerFactoryPreservesAReplacementRegistration()
+        {
+            var container = new SimpleIoc();
+            var replacement = new Service();
+            var expected = new InvalidOperationException("eager failure");
+            using (var entered = new ManualResetEventSlim())
+            using (var release = new ManualResetEventSlim())
+            {
+                var registration = Task.Run(() => container.Register<Service>(() =>
+                {
+                    entered.Set();
+                    Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(5)));
+                    throw expected;
+                }, createImmediately: true));
+
+                try
+                {
+                    Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(5)));
+                    Assert.IsTrue(container.Unregister<Service>());
+                    Assert.IsTrue(container.Register(replacement));
+                }
+                finally
+                {
+                    release.Set();
+                }
+
+                var actual = await Assert.ThrowsExceptionAsync<InvalidOperationException>(async () => await registration);
+                Assert.AreSame(expected, actual);
+                Assert.AreSame(replacement, container.GetInstance<Service>());
             }
         }
 
@@ -131,6 +226,68 @@ namespace SimpleMvvm.Tests
         }
 
         [TestMethod]
+        [Timeout(15000)]
+        public async Task ConcurrentFactoryCycleReportsBothTypesWithoutDeadlocking()
+        {
+            var container = new SimpleIoc();
+            using (var entered = new Barrier(2))
+            {
+                int serviceCalls = 0;
+                int otherCalls = 0;
+                container.Register<Service>(() =>
+                {
+                    if (Interlocked.Increment(ref serviceCalls) == 1)
+                        Assert.IsTrue(entered.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    container.GetInstance<OtherService>();
+                    return new Service();
+                });
+                container.Register<OtherService>(() =>
+                {
+                    if (Interlocked.Increment(ref otherCalls) == 1)
+                        Assert.IsTrue(entered.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    container.GetInstance<Service>();
+                    return new OtherService();
+                });
+
+                var first = Task.Factory.StartNew(() => Assert.ThrowsException<InvalidOperationException>(
+                    () => container.GetInstance<Service>()), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                var second = Task.Factory.StartNew(() => Assert.ThrowsException<InvalidOperationException>(
+                    () => container.GetInstance<OtherService>()), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                var completion = Task.WhenAll(first, second);
+                Assert.AreSame(completion, await Task.WhenAny(completion, Task.Delay(3000)), "Circular resolution should complete.");
+                foreach (var exception in await completion)
+                {
+                    StringAssert.Contains(exception.Message, nameof(Service));
+                    StringAssert.Contains(exception.Message, nameof(OtherService));
+                }
+            }
+        }
+
+        [TestMethod]
+        public void RecursiveFactoriesReportTheCycleAndAllowRetry()
+        {
+            var container = new SimpleIoc();
+            bool recursive = true;
+            container.Register<Service>(() =>
+            {
+                container.GetInstance<OtherService>();
+                return new Service();
+            });
+            container.Register<OtherService>(() =>
+            {
+                if (recursive)
+                    container.GetInstance<Service>();
+                return new OtherService();
+            }, Lifetime.Transient);
+
+            var exception = Assert.ThrowsException<InvalidOperationException>(() => container.GetInstance<Service>());
+            StringAssert.Contains(exception.Message, nameof(Service));
+            StringAssert.Contains(exception.Message, nameof(OtherService));
+            recursive = false;
+            Assert.IsNotNull(container.GetInstance<Service>());
+        }
+
+        [TestMethod]
         public void ResolutionUsesAnAssignableRegistrationUntilAnExactRegistrationExists()
         {
             var container = new SimpleIoc();
@@ -145,6 +302,26 @@ namespace SimpleMvvm.Tests
 
             Assert.AreSame(exact, container.GetInstance<IService>());
             Assert.AreSame(assignable, container.GetInstance<Service>());
+        }
+
+        [TestMethod]
+        public void ResolutionReportsAmbiguityUntilAnExplicitChoiceIsRegistered()
+        {
+            var container = new SimpleIoc();
+            var first = new Service();
+            var second = new OtherService();
+            container.Register(first);
+            container.Register(second);
+
+            var exception = Assert.ThrowsException<InvalidOperationException>(() => container.GetInstance<IService>());
+            StringAssert.Contains(exception.Message, typeof(IService).ToString());
+            StringAssert.Contains(exception.Message, typeof(Service).ToString());
+            StringAssert.Contains(exception.Message, typeof(OtherService).ToString());
+
+            container.Register<IService>(first);
+            Assert.AreSame(first, container.GetInstance<IService>());
+            container.SetTypeMapping<IService, OtherService>();
+            Assert.AreSame(second, container.GetInstance<IService>());
         }
 
         [TestMethod]
@@ -211,6 +388,44 @@ namespace SimpleMvvm.Tests
 
             Assert.IsFalse(container.IsRegistered<DisposableService>());
             Assert.AreEqual(0, service.DisposeCount);
+        }
+
+        [DataTestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        [Timeout(15000)]
+        public async Task UnregisterInvalidatesASingletonStillBeingCreated(bool disposeInstance)
+        {
+            var container = new SimpleIoc();
+            var original = new DisposableService();
+            var replacement = new DisposableService();
+            using (var entered = new ManualResetEventSlim())
+            using (var release = new ManualResetEventSlim())
+            {
+                container.Register(() =>
+                {
+                    entered.Set();
+                    Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(5)));
+                    return original;
+                });
+
+                var resolution = Task.Run(() => container.GetInstance<DisposableService>());
+                try
+                {
+                    Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(5)));
+                    Assert.IsTrue(container.Unregister<DisposableService>(disposeInstance));
+                    Assert.IsTrue(container.Register(replacement));
+                }
+                finally
+                {
+                    release.Set();
+                }
+
+                await Assert.ThrowsExceptionAsync<KeyNotFoundException>(async () => await resolution);
+                Assert.AreEqual(disposeInstance ? 1 : 0, original.DisposeCount);
+                Assert.AreSame(replacement, container.GetInstance<DisposableService>());
+                Assert.AreEqual(0, replacement.DisposeCount);
+            }
         }
 
         [TestMethod]
@@ -311,10 +526,12 @@ namespace SimpleMvvm.Tests
         private sealed class DisposableService : IDisposable
         {
             public int DisposeCount { get; private set; }
+            public Action OnDispose { get; set; }
 
             public void Dispose()
             {
                 DisposeCount++;
+                OnDispose?.Invoke();
             }
         }
     }

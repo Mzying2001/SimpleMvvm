@@ -1,15 +1,21 @@
-﻿using SimpleMvvm.Internal;
+﻿using Mzying2001.SimpleMvvm.Internal;
 using System;
 
-namespace SimpleMvvm.Command
+namespace Mzying2001.SimpleMvvm.Command
 {
     /// <summary>
     /// Defines delegate command with generic parameter.
     /// </summary>
     public class DelegateCommand<TParam> : DelegateCommand
     {
-        /// <inheritdoc/>
-        public override Action<object> Execute => InvokeExecuteGeneric;
+        /// <summary>
+        /// Gets the command invocation delegate or sets an action to receive the typed parameter.
+        /// </summary>
+        public override Action<object> Execute
+        {
+            get => InvokeExecuteGeneric;
+            set => ExecuteGeneric = value == null ? (Action<TParam>)null : parameter => value(parameter);
+        }
 
         /// <summary>
         /// Generic Execute delegate.
@@ -22,6 +28,14 @@ namespace SimpleMvvm.Command
         private void InvokeExecuteGeneric(object parameter)
         {
             ExecuteGeneric?.Invoke(TypeHelper.Cast<TParam>(parameter));
+        }
+
+        /// <summary>
+        /// Checks that the parameter is null or assignable to <typeparamref name="TParam"/> before evaluating command availability.
+        /// </summary>
+        protected override bool GetCanExecute(object parameter)
+        {
+            return TypeHelper.CanCast<TParam>(parameter) && base.GetCanExecute(parameter);
         }
 
         /// <summary>
